@@ -1,0 +1,47 @@
+use anchor_lang::prelude::*;
+
+#[error_code]
+pub enum VerdictError {
+    #[msg("Only the config admin can do this")]
+    Unauthorized,
+    #[msg("Attester signature does not match the configured attester")]
+    BadAttester,
+    #[msg("Market must last at least 5 minutes")]
+    MarketTooShort,
+    #[msg("Question must be 1-64 bytes")]
+    InvalidQuestion,
+    #[msg("Rules text too long")]
+    RulesTooLong,
+    #[msg("Invalid timing parameters")]
+    InvalidTiming,
+    #[msg("pm-AMM account does not match its expected address")]
+    BadPmAmmAccount,
+    #[msg("Market has not ended yet")]
+    MarketNotEnded,
+    #[msg("Market is not in the expected state for this action")]
+    WrongStatus,
+    #[msg("Challenge window is closed")]
+    ChallengeWindowClosed,
+    #[msg("Challenge window is still open")]
+    ChallengeWindowOpen,
+    #[msg("Proposer cannot challenge their own proposal")]
+    SelfChallenge,
+    #[msg("Voting is closed")]
+    VotingClosed,
+    #[msg("Voting is still open")]
+    VotingOpen,
+    #[msg("Parties to the dispute cannot be jurors")]
+    PartyCannotVote,
+    #[msg("Jurors holding a position in this market cannot vote")]
+    JurorHasPosition,
+    #[msg("Token account address does not match the juror's associated account")]
+    BadJurorTokenAccount,
+    #[msg("Token account owner does not match")]
+    BadTokenOwner,
+    #[msg("This vote did not side with the final outcome")]
+    NotInMajority,
+    #[msg("Reward already claimed")]
+    AlreadyClaimed,
+    #[msg("Math overflow")]
+    MathOverflow,
+}

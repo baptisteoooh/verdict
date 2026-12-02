@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+node_modules/
+target/
+.anchor/
+dist/
+.next/
+*.keypair.json
+id.json
+test-ledger/
+.surfpool/

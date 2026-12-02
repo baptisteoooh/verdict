@@ -1,0 +1,32 @@
+use anchor_lang::prelude::*;
+
+#[constant]
+pub const CONFIG_SEED: &[u8] = b"config";
+#[constant]
+pub const AUTHORITY_SEED: &[u8] = b"authority";
+#[constant]
+pub const MARKET_META_SEED: &[u8] = b"meta";
+#[constant]
+pub const ESCROW_SEED: &[u8] = b"escrow";
+#[constant]
+pub const NULLIFIER_SEED: &[u8] = b"nullifier";
+#[constant]
+pub const JUROR_SEED: &[u8] = b"juror";
+#[constant]
+pub const VOTE_SEED: &[u8] = b"vote";
+
+/// PREDICT pm-AMM program (same id on devnet and mainnet).
+pub const PM_AMM_PROGRAM_ID: Pubkey = pubkey!("GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y");
+/// Metaplex Token Metadata program (pm-AMM creates YES/NO metadata).
+pub const TOKEN_METADATA_PROGRAM_ID: Pubkey =
+    pubkey!("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
+
+/// pm-AMM requires markets to last strictly longer than this.
+pub const PM_AMM_MIN_DURATION_SECS: i64 = 300;
+/// pm-AMM market names are a fixed 64-byte array.
+pub const MAX_QUESTION_LEN: usize = 64;
+pub const MAX_RULES_LEN: usize = 280;
+
+/// Anchor discriminators of the pm-AMM instructions we call (from its IDL).
+pub const IX_INITIALIZE_MARKET: [u8; 8] = [35, 35, 189, 193, 155, 48, 170, 203];
+pub const IX_RESOLVE_MARKET: [u8; 8] = [155, 23, 80, 173, 46, 74, 23, 239];

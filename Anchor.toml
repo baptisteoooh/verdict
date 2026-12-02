@@ -1,0 +1,22 @@
+
+
+[toolchain]
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+verdict = "HiZzt41prTZDfDNpb4SzkbC7zRiioL3SAKpxieT6agau"
+
+[programs.devnet]
+verdict = "HiZzt41prTZDfDNpb4SzkbC7zRiioL3SAKpxieT6agau"
+
+[provider]
+cluster = "localnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "cargo test"
+
+[hooks]

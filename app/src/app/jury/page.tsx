@@ -1,0 +1,363 @@
+"use client";
+import { useCallback, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import { useTx } from "@/components/TxProvider";
+import { usePoll } from "@/hooks/usePoll";
+import { useNow } from "@/hooks/useClock";
+import { useBalances, useConfig, useMarkets } from "@/hooks/useVerdict";
+import {
+  buildClaimJurorReward,
+  buildVote,
+  fetchJuror,
+  fetchVotesByJuror,
+  jurorShare,
+  type MetaView,
+  type Side,
+  type VoteView,
+} from "@/lib/verdict";
+import { sendPartiallySigned } from "@/lib/tx";
+import { phaseOf, sideLabel } from "@/lib/phase";
+import { fmtAmount, fmtDate, fmtUsdc } from "@/lib/format";
+import { Countdown, StatusBadge } from "@/components/ui";
+import { Gavel } from "@/components/Gavel";
+import type { RegisterResponse } from "@/components/jury/WorldIdButton";
+
+const WorldIdButton = dynamic(() => import("@/components/jury/WorldIdButton").then((m) => m.WorldIdButton), {
+  ssr: false,
+  loading: () => <button className="btn btn-brass btn-lg btn-block" disabled>Loading World ID…</button>,
+});
+
+interface Mode {
+  mock: boolean;
+  worldId: boolean;
+  attester: string | null;
+}
+
+export default function JuryPage() {
+  const { connection } = useConnection();
+  const wallet = useWallet();
+  const { publicKey } = wallet;
+  const { setVisible } = useWalletModal();
+  const { run, runCustom, notify, busy } = useTx();
+  const now = useNow();
+  const { data: config } = useConfig();
+  const { data: markets } = useMarkets(10_000);
+
+  const { data: mode } = usePoll<Mode>(
+    async () => (await fetch("/api/juror/mode", { cache: "no-store" })).json(),
+    [],
+    0,
+  );
+  const jurorFetcher = useCallback(
+    () => (publicKey ? fetchJuror(connection, publicKey) : Promise.resolve(null)),
+    [connection, publicKey],
+  );
+  const { data: juror, loading: jurorLoading } = usePoll(jurorFetcher, [jurorFetcher], 15_000);
+  const votesFetcher = useCallback(
+    () => (publicKey ? fetchVotesByJuror(connection, publicKey) : Promise.resolve([] as VoteView[])),
+    [connection, publicKey],
+  );
+  const { data: votes } = usePoll(votesFetcher, [votesFetcher], 15_000);
+
+  const disputes = useMemo(
+    () =>
+      (markets ?? [])
+        .map((m) => m.meta)
+        .filter((m) => m.status === "disputed")
+        .sort((a, b) => a.disputeEndTs - b.disputeEndTs),
+    [markets],
+  );
+  const mints = useMemo(() => disputes.flatMap((d) => [d.yesMint, d.noMint]), [disputes]);
+  const { data: balances } = useBalances(publicKey, mints, 10_000);
+
+  const metaByAddr = useMemo(() => {
+    const m = new Map<string, MetaView>();
+    (markets ?? []).forEach((r) => m.set(r.meta.address.toBase58(), r.meta));
+    return m;
+  }, [markets]);
+  const voteByMeta = useMemo(() => {
+    const m = new Map<string, VoteView>();
+    (votes ?? []).forEach((v) => m.set(v.marketMeta.toBase58(), v));
+    return m;
+  }, [votes]);
+
+  const [registering, setRegistering] = useState(false);
+
+  async function finishRegistration(r: RegisterResponse) {
+    await runCustom(r.devMode ? "Register juror (dev mode)" : "Register juror", () =>
+      sendPartiallySigned(connection, wallet, r.tx, r.lastValidBlockHeight),
+    );
+  }
+
+  async function registerMock() {
+    if (!publicKey) return setVisible(true);
+    setRegistering(true);
+    try {
+      const res = await fetch("/api/juror/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wallet: publicKey.toBase58(), mock: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Registration failed");
+      await finishRegistration(data as RegisterResponse);
+    } catch (e) {
+      notify("error", "Registration failed", e instanceof Error ? e.message : String(e));
+    } finally {
+      setRegistering(false);
+    }
+  }
+
+  const vote = (meta: MetaView, side: Side) =>
+    publicKey && run(`Vote ${sideLabel(side)}`, () => buildVote(connection, meta, publicKey, side));
+  const claim = (meta: MetaView) =>
+    publicKey && run("Claim juror reward", () => buildClaimJurorReward(connection, meta, publicKey));
+
+  const pastVotes = (votes ?? [])
+    .map((v) => ({ v, meta: metaByAddr.get(v.marketMeta.toBase58()) }))
+    .filter((x): x is { v: VoteView; meta: MetaView } => !!x.meta);
+
+  return (
+    <div className="wrap">
+      <h1 className="page-title">The jury room</h1>
+      <p className="lede">
+        When a proposed outcome is challenged, registered jurors decide it. One verified human, one juror. Jurors holding
+        YES or NO in a market are blocked from voting on it, on-chain. Side with the majority and you share half of the
+        losing bond.
+      </p>
+
+      <div className="jury-grid">
+        <aside>
+          <section className="panel">
+            {!publicKey ? (
+              <>
+                <div className="seal" style={{ marginBottom: 14 }}>
+                  <div className="seal-ring off">
+                    <Gavel />
+                  </div>
+                  <div>
+                    <strong>Connect a wallet</strong>
+                    <div className="small muted">Your juror seat is tied to one wallet.</div>
+                  </div>
+                </div>
+                <button className="btn btn-brass btn-block" onClick={() => setVisible(true)}>
+                  Connect wallet
+                </button>
+              </>
+            ) : juror ? (
+              <>
+                <div className="seal">
+                  <div className="seal-ring">
+                    <Gavel />
+                  </div>
+                  <div>
+                    <strong>You’re a registered juror</strong>
+                    <div className="small muted">
+                      Since {fmtDate(juror.registeredTs)}, {juror.votesCast} vote{juror.votesCast === 1 ? "" : "s"} cast
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : jurorLoading ? (
+              <p className="muted">Checking your juror status…</p>
+            ) : (
+              <>
+                <div className="seal" style={{ marginBottom: 14 }}>
+                  <div className="seal-ring off">
+                    <Gavel />
+                  </div>
+                  <div>
+                    <strong>Become a juror</strong>
+                    <div className="small muted">Prove you’re a unique human with World ID. No personal data leaves your phone.</div>
+                  </div>
+                </div>
+                {mode?.worldId && (
+                  <WorldIdButton
+                    wallet={publicKey.toBase58()}
+                    disabled={!!busy}
+                    onRegistered={finishRegistration}
+                    onError={(msg) => notify("error", "World ID verification failed", msg)}
+                  />
+                )}
+                {mode?.mock && (
+                  <div style={{ marginTop: mode.worldId ? 12 : 0 }}>
+                    <button
+                      className={`btn btn-block ${mode.worldId ? "btn-quiet" : "btn-brass btn-lg"}`}
+                      onClick={registerMock}
+                      disabled={registering || !!busy}
+                    >
+                      {registering ? "Registering…" : "Register without World ID"}
+                    </button>
+                    <p className="small" style={{ margin: "8px 0 0" }}>
+                      <span className="dev-tag">Dev mode</span>{" "}
+                      <span className="muted">
+                        Skips the World ID proof. The server derives a stand-in identity from your wallet. Test use only.
+                      </span>
+                    </p>
+                  </div>
+                )}
+                {mode && !mode.worldId && !mode.mock && (
+                  <p className="callout callout-warn">Juror registration isn’t configured on this server yet.</p>
+                )}
+              </>
+            )}
+          </section>
+          {config && (
+            <section className="panel small">
+              <dl className="kv">
+                <dt>Registered jurors</dt>
+                <dd className="num">{config.jurorCount}</dd>
+                <dt>Bond at stake per side</dt>
+                <dd className="num">{fmtUsdc(config.bondAmount, 0)} mUSDC</dd>
+                <dt>Juror pool per dispute</dt>
+                <dd className="num">{fmtUsdc(config.bondAmount.sub(config.bondAmount.divn(2)), 0)} mUSDC</dd>
+              </dl>
+            </section>
+          )}
+        </aside>
+
+        <div>
+          <h2 className="section-title" style={{ marginBottom: 14 }}>
+            Open disputes
+          </h2>
+          {markets === undefined ? (
+            <p className="muted">Loading disputes…</p>
+          ) : disputes.length === 0 ? (
+            <div className="empty" style={{ paddingTop: 8 }}>
+              <strong>No disputes right now</strong>
+              Most proposals go unchallenged. When one is challenged it appears here for jurors to decide.
+            </div>
+          ) : (
+            disputes.map((d) => {
+              const voting = phaseOf(d, now) === "voting";
+              const myVote = voteByMeta.get(d.address.toBase58());
+              const y = Number(balances?.tokens[d.yesMint.toBase58()] ?? BigInt(0)) / 1e6;
+              const n = Number(balances?.tokens[d.noMint.toBase58()] ?? BigInt(0)) / 1e6;
+              const me = publicKey?.toBase58();
+              const isParty = me === d.proposer.toBase58() || me === d.challenger.toBase58();
+              const hasPosition = y > 0 || n > 0;
+              // Don't offer a vote until this market's YES/NO balances are known.
+              const positionKnown =
+                !!balances &&
+                d.yesMint.toBase58() in balances.tokens &&
+                d.noMint.toBase58() in balances.tokens &&
+                votes !== undefined;
+              return (
+                <article key={d.address.toBase58()} className="dispute">
+                  <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                    <StatusBadge meta={d} />
+                    <span className="small muted">
+                      {voting ? (
+                        <>
+                          Voting closes in <Countdown to={d.disputeEndTs} />
+                        </>
+                      ) : (
+                        "Voting closed, awaiting finalize"
+                      )}
+                    </span>
+                  </div>
+                  <h3>
+                    <Link href={`/market/${d.pmMarket.toBase58()}`}>{d.question}</Link>
+                  </h3>
+                  <details>
+                    <summary className="small muted" style={{ cursor: "pointer" }}>
+                      Read the resolution rules
+                    </summary>
+                    <p className="rules small" style={{ marginTop: 8 }}>
+                      {d.rules || "No rules given. Judge by the question."}
+                    </p>
+                  </details>
+                  <p className="small" style={{ margin: "10px 0 0" }}>
+                    Proposed <strong style={{ color: `var(--${d.proposedOutcome})` }}>{sideLabel(d.proposedOutcome)}</strong>,
+                    then challenged. Jury so far: <span className="num">{d.votesYes}</span> Yes,{" "}
+                    <span className="num">{d.votesNo}</span> No.
+                  </p>
+
+                  {myVote ? (
+                    <p className="callout" style={{ marginBottom: 0 }}>
+                      You voted <strong>{sideLabel(myVote.outcome)}</strong>.
+                    </p>
+                  ) : !voting ? null : !publicKey ? null : isParty ? (
+                    <p className="callout callout-no" style={{ marginBottom: 0 }}>
+                      <strong>You can’t vote here:</strong> you{" "}
+                      {me === d.proposer.toBase58() ? "proposed this outcome" : "challenged this proposal"}, and the
+                      parties to a dispute can’t sit on its jury.
+                    </p>
+                  ) : hasPosition ? (
+                    <p className="callout callout-no" style={{ marginBottom: 0 }}>
+                      <strong>You can’t vote here:</strong> you hold {y > 0 ? `${fmtAmount(y)} YES` : ""}
+                      {y > 0 && n > 0 ? " and " : ""}
+                      {n > 0 ? `${fmtAmount(n)} NO` : ""} in this market. Jurors must have no stake in the outcome, so
+                      this one is left to other jurors.
+                    </p>
+                  ) : !positionKnown ? (
+                    <p className="small muted" style={{ marginBottom: 0 }}>
+                      Checking your position and past votes…
+                    </p>
+                  ) : !juror ? (
+                    <p className="small muted" style={{ marginBottom: 0 }}>
+                      {jurorLoading ? "Checking your juror status…" : "Register as a juror (left) to vote."}
+                    </p>
+                  ) : (
+                    <div className="dispute-actions">
+                      <button className="btn btn-yes" disabled={!!busy} onClick={() => vote(d, "yes")}>
+                        Vote Yes
+                      </button>
+                      <button className="btn btn-no" disabled={!!busy} onClick={() => vote(d, "no")}>
+                        Vote No
+                      </button>
+                    </div>
+                  )}
+                </article>
+              );
+            })
+          )}
+
+          {publicKey && pastVotes.length > 0 && (
+            <>
+              <h2 className="section-title" style={{ margin: "36px 0 14px" }}>
+                Your votes
+              </h2>
+              <ul className="docket">
+                {pastVotes.map(({ v, meta }) => {
+                  const resolved = meta.status === "resolved";
+                  const won = resolved && v.outcome === meta.finalOutcome;
+                  const claimable = won && !v.claimed && meta.majorityVotes > 0;
+                  return (
+                    <li key={v.address.toBase58()} className="case-row" style={{ gridTemplateColumns: "minmax(0,1fr) auto" }}>
+                      <div>
+                        <Link href={`/market/${meta.pmMarket.toBase58()}`} className="case-q">
+                          {meta.question}
+                        </Link>
+                        <div className="case-meta">
+                          <span>You voted {sideLabel(v.outcome)}</span>
+                          <StatusBadge meta={meta} />
+                        </div>
+                      </div>
+                      <div>
+                        {claimable ? (
+                          <button className="btn btn-brass" disabled={!!busy} onClick={() => claim(meta)}>
+                            Claim {fmtUsdc(jurorShare(meta))} mUSDC
+                          </button>
+                        ) : v.claimed ? (
+                          <span className="small muted">Reward claimed</span>
+                        ) : resolved ? (
+                          <span className="small muted">{won ? "No reward" : "Minority vote"}</span>
+                        ) : (
+                          <span className="small muted">Pending</span>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
