@@ -26,9 +26,12 @@ import {
   buildFundBounty,
   buildPropose,
   buildVote,
-  computeBond,
+  bondDoubled,
   fetchMetaByPmMarket,
   fetchVaultBalance,
+  isPosition,
+  positionBlockMessage,
+  proposalBond,
   totalVotes,
   type MetaView,
   type Side,
@@ -109,18 +112,18 @@ interface Snapshot {
 
 /** One-paragraph description of where the market stands. */
 function stateLine({ meta, phase, now, bond }: Snapshot): string {
-  const bounty = `Resolution bounty: ${usdc(meta.bounty)}.`;
+  const bounty = `Resolution bounty: ${usdc(meta.bounty)}, paid to whoever is proven right.`;
   switch (phase) {
     case "trading":
       return `Trading is open until ${fmtUtc(meta.endTs)} (in ${fmtDuration(meta.endTs - now)}). Once it ends, a registered juror can propose the outcome. ${bounty}`;
     case "awaiting":
-      return `Trading has ended and no outcome has been proposed yet. A registered juror can propose YES or NO by posting a ${bond ? usdc(bond) : "pool-sized"} bond. ${bounty}`;
+      return `Trading has ended and no outcome has been proposed yet. A registered juror can propose YES or NO by posting a ${bond ? usdc(bond) : "pool-sized"} bond${bondDoubled(meta) ? " (at least double the bond of the aborted dispute)" : ""}. ${bounty}`;
     case "challenge": {
       const end = meta.proposalTs + meta.livenessSecs;
       return `Proposed outcome: ${SIDE(meta.proposedOutcome)}, backed by a ${usdc(meta.bondAmount)} bond. The challenge window closes ${fmtUtc(end)} (in ${fmtDuration(end - now)}). A registered juror who disagrees can challenge by posting the same bond. ${bounty}`;
     }
     case "voting":
-      return `Disputed: ${SIDE(meta.proposedOutcome)} was proposed and challenged. The jury vote closes ${fmtUtc(meta.disputeEndTs)} (in ${fmtDuration(meta.disputeEndTs - now)}). Votes so far: ${meta.votesYes} YES, ${meta.votesNo} NO (quorum ${meta.minVotes}). Jurors registered before the proposal, who are not a party and hold no YES/NO tokens, can vote. ${bounty}`;
+      return `Disputed: ${SIDE(meta.proposedOutcome)} was proposed and challenged. The jury vote closes ${fmtUtc(meta.disputeEndTs)} (in ${fmtDuration(meta.disputeEndTs - now)}). Votes so far: ${meta.votesYes} YES, ${meta.votesNo} NO (quorum ${meta.minVotes}). Jurors registered before trading closed, who are not a party and hold no YES/NO tokens, can vote; majority jurors share half the losing bond. ${bounty}`;
     case "finalizable":
       return meta.status === "proposed"
         ? `Proposed outcome ${SIDE(meta.proposedOutcome)} went unchallenged. Anyone can now finalize it from the Verdict app. ${bounty}`
@@ -128,7 +131,7 @@ function stateLine({ meta, phase, now, bond }: Snapshot): string {
     case "extendable":
       return `The jury vote ended without a decision (${totalVotes(meta)}/${meta.minVotes} votes for quorum, or a tie). Finalizing from the Verdict app extends the vote. ${bounty}`;
     case "abortable":
-      return `The jury reached no decision after every extension. The dispute can be aborted from the Verdict app, which refunds both bonds and reopens the market. ${bounty}`;
+      return `The jury reached no decision after every extension. The dispute can be aborted from the Verdict app, which refunds each bond minus a 20% penalty (both penalties go to the bounty) and reopens the market with at least double the bond. ${bounty}`;
     case "resolved":
       return `Resolved ${SIDE(meta.finalOutcome)}${meta.disputed ? ` by a jury vote (${meta.votesYes} YES, ${meta.votesNo} NO)` : ", unchallenged"} on ${fmtUtc(meta.resolvedTs)}. Nothing left to do here.`;
   }
@@ -218,7 +221,7 @@ async function snapshot(conn: Connection, pm: PublicKey): Promise<Snapshot | nul
   const now = Math.floor(Date.now() / 1000);
   const phase = phaseOf(meta, now);
   const bond =
-    meta.status === "open" ? computeBond(meta, await fetchVaultBalance(conn, meta.pmVault)) : meta.bondAmount;
+    meta.status === "open" ? proposalBond(meta, await fetchVaultBalance(conn, meta.pmVault)) : meta.bondAmount;
   return { meta, phase, now, bond };
 }
 
@@ -334,12 +337,18 @@ async function prepare(
         if (registeredTs === null) return notJuror("vote");
         if (account.equals(meta.proposer) || account.equals(meta.challenger))
           return "The proposer and the challenger can't sit on the jury of their own dispute.";
-        if (registeredTs >= meta.proposalTs)
-          return "This wallet registered as a juror after the outcome was proposed, so it can't vote on this dispute. It can judge disputes on later proposals.";
+        if (registeredTs >= meta.endTs)
+          return "You registered as a juror after this market closed, so you can't judge it.";
         if (voteInfo) return "This wallet has already voted in this dispute round.";
         for (const info of [yesInfo, noInfo]) {
-          if (info && (!info.owner.equals(TOKEN_PROGRAM_ID) || tokenAmount(info) > BigInt(0)))
-            return "This wallet holds YES or NO tokens of this market, so it can't sit on its jury. Jurors must have no position.";
+          if (info && !info.owner.equals(TOKEN_PROGRAM_ID))
+            return "This wallet's YES or NO token account isn't a standard token account, so it can't vote here.";
+        }
+        // Dust (≤ 0.01 token, possibly sent by someone else) is burned by buildVote in the same transaction.
+        {
+          const yes = tokenAmount(yesInfo);
+          const no = tokenAmount(noInfo);
+          if (isPosition(yes) || isPosition(no)) return positionBlockMessage(yes, no);
         }
         return null;
       case "challenge":
@@ -364,15 +373,18 @@ async function prepare(
   }
 
   switch (kind) {
-    case "vote":
+    case "vote": {
+      const ixs = await buildVote(conn, meta, account, side!);
+      const burned = ixs.length > 1 ? " It first burns the tiny YES/NO amount sent to this wallet, which would otherwise block the vote." : "";
       return {
-        ixs: await buildVote(conn, meta, account, side!),
-        message: `Vote ${SIDE(side!)} on “${meta.question}”. One vote per juror per round; it can't be changed.`,
+        ixs,
+        message: `Vote ${SIDE(side!)} on “${meta.question}”. One vote per juror per round; it can't be changed. If the jury sides with you, you share half the losing bond.${burned}`,
       };
+    }
     case "challenge":
       return {
         ixs: await buildChallenge(conn, meta, account),
-        message: `Post a ${usdc(meta.bondAmount)} bond to challenge the proposed ${SIDE(meta.proposedOutcome)}. A jury of verified humans then decides; the side it backs gets its bond back plus half of the other.`,
+        message: `Post a ${usdc(meta.bondAmount)} bond to challenge the proposed ${SIDE(meta.proposedOutcome)}. A jury of verified humans then decides; the side it backs gets its bond back, half of the other and the bounty.`,
       };
     case "propose":
       return {
@@ -382,7 +394,7 @@ async function prepare(
     case "fund":
       return {
         ixs: await buildFundBounty(conn, meta, account, amount!),
-        message: `Add ${usdc(amount!)} to the resolution bounty of “${meta.question}”. It is paid to whoever resolves the market honestly.`,
+        message: `Add ${usdc(amount!)} to the resolution bounty of “${meta.question}”. It is paid to whoever is proven right: the proposer if unchallenged, otherwise the side the jury backs.`,
       };
   }
 }

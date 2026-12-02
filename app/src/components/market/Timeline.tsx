@@ -1,6 +1,6 @@
 "use client";
 import type { CSSProperties } from "react";
-import type { MetaView } from "@/lib/verdict";
+import { bondDoubled, type MetaView } from "@/lib/verdict";
 import type { PmMarketView } from "@/lib/pmamm";
 import { useNow } from "@/hooks/useClock";
 import { phaseOf, sideLabel } from "@/lib/phase";
@@ -54,7 +54,12 @@ export function Timeline({ meta, pm }: { meta: MetaView; pm: PmMarketView | null
           progress: 0,
           sub:
             meta.round > 0 ? (
-              <>Dispute aborted, market reopened (round {meta.round + 1}). Waiting for a new proposal</>
+              <>
+                Dispute aborted
+                {bondDoubled(meta) ? ", bonds refunded minus a 20% penalty added to the bounty" : ""}. Market reopened
+                (round {meta.round + 1}), waiting for a new proposal
+                {bondDoubled(meta) ? " with at least double the bond" : ""}
+              </>
             ) : (
               "Waiting for a registered juror to propose"
             ),
@@ -98,7 +103,8 @@ export function Timeline({ meta, pm }: { meta: MetaView; pm: PmMarketView | null
         ) : phase === "abortable" ? (
           <>
             No decision after {meta.extensions} extension{meta.extensions === 1 ? "" : "s"} ({meta.votesYes} Yes to{" "}
-            {meta.votesNo} No). Abort refunds both bonds and reopens the market
+            {meta.votesNo} No). Abort refunds both bonds minus 20% each (added to the bounty) and reopens the
+            market
           </>
         ) : (
           <>Closed, {meta.votesYes} Yes to {meta.votesNo} No</>

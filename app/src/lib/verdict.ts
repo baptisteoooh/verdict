@@ -11,8 +11,10 @@ import {
 import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
   AccountLayout,
+  MintLayout,
   TOKEN_PROGRAM_ID,
   createAssociatedTokenAccountIdempotentInstruction,
+  createBurnInstruction,
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
 import idl from "@/idl/verdict.json";
@@ -109,7 +111,10 @@ export interface MetaView {
   finalOutcome: Side;
   resolvedTs: number;
   disputed: boolean;
-  /** Resolution bounty in escrow (top-ups, plus swept pm-AMM creator fees once resolved). */
+  /**
+   * Resolution bounty in escrow: top-ups and abort penalties, plus swept pm-AMM creator fees once
+   * resolved. Always paid to the winning party (the proposer, or the challenger who caught a lie).
+   */
   bounty: BN;
   jurorPool: BN;
   majorityVotes: number;
@@ -256,12 +261,33 @@ export async function fetchVotesByJuror(connection: Connection, wallet: PublicKe
 
 // ----------------------------------------------------------- resolution logic
 
-/** Same formula as the program: clamp(vault * bondBps / 10_000, minBond, maxBond). */
+/** Pool-sized bond: clamp(vault * bondBps / 10_000, minBond, maxBond). Propose charges `proposalBond`. */
 export function computeBond(rules: { minBond: BN; maxBond: BN; bondBps: number }, vaultBalance: BN): BN {
   const scaled = vaultBalance.muln(rules.bondBps).divn(10_000);
   if (scaled.lt(rules.minBond)) return rules.minBond;
   if (scaled.gt(rules.maxBond)) return rules.maxBond;
   return scaled;
+}
+
+/**
+ * Bond the program charges for a new proposal: the pool-sized bond, but at least double the
+ * previous bond after an aborted dispute. `bondAmount` keeps the last bond while the market is
+ * open again after an abort, and is 0 on a fresh market, so the floor is a no-op there.
+ */
+export function proposalBond(meta: MetaView, vaultBalance: BN): BN {
+  return BN.max(computeBond(meta, vaultBalance), meta.bondAmount.muln(2));
+}
+
+/** True when the next proposal's bond is raised by an earlier aborted dispute. */
+export const bondDoubled = (meta: MetaView) => meta.status === "open" && meta.bondAmount.gtn(0);
+
+/** Share of each bond kept on abort and added to the bounty (program constant ABORT_PENALTY_BPS). */
+export const ABORT_PENALTY_BPS = 2_000;
+
+/** What an aborted dispute does with each bond: `refund` goes back to each party, `penalty` into the bounty. */
+export function abortSplit(bond: BN): { refund: BN; penalty: BN } {
+  const penalty = bond.muln(ABORT_PENALTY_BPS).divn(10_000);
+  return { refund: bond.sub(penalty), penalty };
 }
 
 /** Which side the jury currently leads with; null on a tie. */
@@ -296,10 +322,13 @@ export function finalizeWinner(meta: MetaView): PublicKey {
   return meta.proposer;
 }
 
-/** Disputed payout split: the winner gets bond + bond/2, majority jurors share the rest plus the bounty. */
+/**
+ * Disputed payout split: the winner gets their bond, half the loser's and the whole bounty;
+ * majority jurors share the other half of the loser's bond.
+ */
 export function disputePayout(bond: BN, bounty: BN): { winner: BN; jurors: BN } {
   const half = bond.divn(2);
-  return { winner: bond.add(half), jurors: bond.sub(half).add(bounty) };
+  return { winner: bond.add(half).add(bounty), jurors: bond.sub(half) };
 }
 
 /** Amount a majority juror can claim from a resolved dispute. */
@@ -461,7 +490,10 @@ export async function buildFinalize(
   ];
 }
 
-/** Refund both bonds of a dispute that never reached a decision and reopen the market. */
+/**
+ * Close a dispute that never reached a decision: each party gets its bond back minus a 20%
+ * penalty (both penalties grow the bounty), and the market reopens for a new proposal.
+ */
 export async function buildAbortDispute(
   connection: Connection,
   meta: MetaView,
@@ -487,12 +519,57 @@ export async function buildAbortDispute(
   ];
 }
 
+/** pm-AMM outcome tokens have 6 decimals; 0.01 token or less counts as unsolicited dust. */
+export const OUTCOME_DECIMALS = 6;
+export const DUST_MAX_RAW = BigInt(10) ** BigInt(OUTCOME_DECIMALS - 2);
+
+/** True for a YES/NO balance that blocks a vote, as opposed to dust that is burned before voting. */
+export const isPosition = (raw: bigint) => raw > DUST_MAX_RAW;
+
+/** "You hold 5 YES on this market…": why a juror can't sit on a market's jury. */
+export function positionBlockMessage(yesRaw: bigint, noRaw: bigint): string {
+  const fmt = (raw: bigint, label: string) =>
+    `${(Number(raw) / 10 ** OUTCOME_DECIMALS).toLocaleString("en-US", { maximumFractionDigits: OUTCOME_DECIMALS })} ${label}`;
+  const parts: string[] = [];
+  if (isPosition(yesRaw)) parts.push(fmt(yesRaw, "YES"));
+  if (isPosition(noRaw)) parts.push(fmt(noRaw, "NO"));
+  return `You hold ${parts.join(" and ")} on this market, so you can't judge it. (Tiny unsolicited amounts are burned automatically.)`;
+}
+
+/**
+ * Anyone can send a few YES/NO tokens to a juror's token accounts, and the program then refuses
+ * that juror's vote (JurorHasPosition). Burn such dust (at most 0.01 token, decimals read from
+ * the mint) in the vote transaction itself; a real position still blocks the vote.
+ */
+async function dustBurns(connection: Connection, meta: MetaView, voter: PublicKey): Promise<TransactionInstruction[]> {
+  const mints = [meta.yesMint, meta.noMint];
+  const atas = mints.map((m) => getAssociatedTokenAddressSync(m, voter));
+  const infos = await connection.getMultipleAccountsInfo([...atas, ...mints]);
+  const burns: TransactionInstruction[] = [];
+  const held = [BigInt(0), BigInt(0)];
+  mints.forEach((mint, i) => {
+    const info = infos[i];
+    if (!info || !info.owner.equals(TOKEN_PROGRAM_ID) || info.data.length < AccountLayout.span) return;
+    const amount = AccountLayout.decode(info.data).amount;
+    if (amount === BigInt(0)) return;
+    const mintInfo = infos[2 + i];
+    const decimals =
+      mintInfo && mintInfo.data.length >= MintLayout.span ? MintLayout.decode(mintInfo.data).decimals : OUTCOME_DECIMALS;
+    const dustMax = decimals >= 2 ? BigInt(10) ** BigInt(decimals - 2) : BigInt(0);
+    if (amount <= dustMax) burns.push(createBurnInstruction(atas[i], mint, voter, amount));
+    else held[i] = amount;
+  });
+  if (held[0] > BigInt(0) || held[1] > BigInt(0)) throw new Error(positionBlockMessage(held[0], held[1]));
+  return burns;
+}
+
 export async function buildVote(
   connection: Connection,
   meta: MetaView,
   voter: PublicKey,
   side: Side,
 ): Promise<TransactionInstruction[]> {
+  const burns = await dustBurns(connection, meta, voter);
   const ix = await verdictProgram(connection)
     .methods.vote(outcomeArg(side))
     .accountsStrict({
@@ -505,7 +582,7 @@ export async function buildVote(
       systemProgram: SystemProgram.programId,
     })
     .instruction();
-  return [ix];
+  return [...burns, ix];
 }
 
 export async function buildClaimJurorReward(

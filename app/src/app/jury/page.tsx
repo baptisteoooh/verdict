@@ -13,7 +13,9 @@ import {
   buildVote,
   fetchJuror,
   fetchVotesByJuror,
+  isPosition,
   jurorShare,
+  positionBlockMessage,
   type MetaView,
   type Side,
   type VoteView,
@@ -21,7 +23,7 @@ import {
 } from "@/lib/verdict";
 import { sendPartiallySigned } from "@/lib/tx";
 import { phaseOf, sideLabel } from "@/lib/phase";
-import { fmtAmount, fmtBondRule, fmtDate, fmtUsdcExact } from "@/lib/format";
+import { fmtBondRule, fmtDate, fmtUsdcExact } from "@/lib/format";
 import { Countdown, StatusBadge } from "@/components/ui";
 import { Gavel } from "@/components/Gavel";
 import type { RegisterResponse } from "@/components/jury/WorldIdButton";
@@ -131,7 +133,8 @@ export default function JuryPage() {
         When a proposed outcome is challenged, registered jurors decide it. One verified human, one juror wallet, and only
         registered jurors can propose or challenge outcomes. Jurors whose own wallet holds YES or NO in a market are
         blocked from voting on it: a best-effort on-chain check of that wallet’s token accounts, not proof that a juror
-        has no stake elsewhere. Side with the majority and you share half of the losing bond plus the market’s bounty.
+        has no stake elsewhere. Only jurors registered before a market’s trading closed can judge it. Side with the
+        majority and you share half of the losing bond; the bounty goes to the party you back.
       </p>
 
       <div className="jury-grid">
@@ -162,7 +165,8 @@ export default function JuryPage() {
                     <strong>You’re a registered juror</strong>
                     <div className="small muted">
                       Since {fmtDate(juror.registeredTs)}, {juror.votesCast} vote{juror.votesCast === 1 ? "" : "s"} cast.
-                      You can propose, challenge, and vote on disputes over proposals made after you registered.
+                      You can propose and challenge outcomes, and vote on disputes in markets whose trading closed after
+                      you registered.
                     </div>
                   </div>
                 </div>
@@ -223,7 +227,7 @@ export default function JuryPage() {
                 <dt>Bond per side</dt>
                 <dd>{fmtBondRule(config)}</dd>
                 <dt>Juror pool per dispute</dt>
-                <dd>Half the losing bond plus the market’s bounty</dd>
+                <dd>Half the losing bond (the bounty goes to the winning party)</dd>
                 <dt>Quorum</dt>
                 <dd className="num">
                   {config.minVotes} votes, extended up to {config.maxExtensions}× if undecided
@@ -248,12 +252,13 @@ export default function JuryPage() {
             disputes.map((d) => {
               const voting = phaseOf(d, now) === "voting";
               const myVote = voteByRound.get(voteKey(d.address, d.round));
-              const tooLate = !!juror && juror.registeredTs >= d.proposalTs;
-              const y = Number(balances?.tokens[d.yesMint.toBase58()] ?? BigInt(0)) / 1e6;
-              const n = Number(balances?.tokens[d.noMint.toBase58()] ?? BigInt(0)) / 1e6;
+              const tooLate = !!juror && juror.registeredTs >= d.endTs;
+              const y = balances?.tokens[d.yesMint.toBase58()] ?? BigInt(0);
+              const n = balances?.tokens[d.noMint.toBase58()] ?? BigInt(0);
               const me = publicKey?.toBase58();
               const isParty = me === d.proposer.toBase58() || me === d.challenger.toBase58();
-              const hasPosition = y > 0 || n > 0;
+              // Dust (≤ 0.01 token, possibly sent by someone else) is burned in the vote transaction.
+              const hasPosition = isPosition(y) || isPosition(n);
               // Don't offer a vote until this market's YES/NO balances are known.
               const positionKnown =
                 !!balances &&
@@ -310,10 +315,7 @@ export default function JuryPage() {
                     </p>
                   ) : hasPosition ? (
                     <p className="callout callout-no" style={{ marginBottom: 0 }}>
-                      <strong>You can’t vote here:</strong> you hold {y > 0 ? `${fmtAmount(y)} YES` : ""}
-                      {y > 0 && n > 0 ? " and " : ""}
-                      {n > 0 ? `${fmtAmount(n)} NO` : ""} in this market, and the on-chain check bars wallets holding
-                      YES or NO from its jury, so this one is left to other jurors.
+                      {positionBlockMessage(y, n)}
                     </p>
                   ) : !positionKnown ? (
                     <p className="small muted" style={{ marginBottom: 0 }}>
@@ -325,9 +327,12 @@ export default function JuryPage() {
                     </p>
                   ) : tooLate ? (
                     <p className="callout callout-no" style={{ marginBottom: 0 }}>
-                      <strong>Registered too late for this dispute:</strong> you became a juror on{" "}
-                      {fmtDate(juror.registeredTs)}, after this outcome was proposed ({fmtDate(d.proposalTs)}). Only
-                      jurors registered before a proposal can judge it, so nobody can sign up just to swing a vote.
+                      You registered as a juror after this market closed, so you can’t judge it.{" "}
+                      <span className="small">
+                        (Registered {fmtDate(juror.registeredTs)}, trading closed {fmtDate(d.endTs)}. Only jurors
+                        registered before trading closed can judge a market, so nobody can sign up just to swing a
+                        vote.)
+                      </span>
                     </p>
                   ) : (
                     <div className="dispute-actions">
@@ -378,7 +383,7 @@ export default function JuryPage() {
                         ) : v.claimed ? (
                           <span className="small muted">Reward claimed</span>
                         ) : staleRound ? (
-                          <span className="small muted">Dispute aborted, bonds refunded</span>
+                          <span className="small muted">Dispute aborted, no reward this round</span>
                         ) : resolved ? (
                           <span className="small muted">{won ? "No reward" : "Minority vote"}</span>
                         ) : (

@@ -14,15 +14,15 @@ const VERDICT_FRIENDLY: Record<string, string> = {
   VotingOpen: "The jury is still voting. Finalize once the vote window closes.",
   PartyCannotVote: "The proposer and challenger can't sit on the jury of their own dispute.",
   JurorHasPosition:
-    "You hold YES or NO tokens in this market, so you can't sit on its jury.",
+    "You hold YES or NO tokens on this market, so you can't judge it. (Tiny unsolicited amounts are burned automatically.)",
   BadTokenOwner: "The winner's token account doesn't match. Refresh and try again.",
   NotInMajority: "This vote didn't side with the final outcome, so there's no reward to claim.",
   AlreadyClaimed: "You've already claimed this reward.",
   BadAttester: "The server's attester key doesn't match the on-chain config.",
   RegisteredTooLate:
-    "You registered as a juror after this outcome was proposed, so you can't vote on this dispute. You can judge disputes on later proposals.",
+    "You registered as a juror after this market closed, so you can't judge it.",
   NoDecision:
-    "The jury reached no decision (no quorum or a tie) and every extension is used up. Abort the dispute to refund both bonds and reopen the market.",
+    "The jury reached no decision (no quorum or a tie) and every extension is used up. Abort the dispute to refund both bonds minus a 20% penalty each (added to the bounty) and reopen the market.",
   CannotAbortYet:
     "This dispute can't be aborted yet: the vote is still open, it can still be extended, or the jury already decided.",
   ProofTooLong: "The World ID proof is too large to publish on-chain (512 bytes max).",

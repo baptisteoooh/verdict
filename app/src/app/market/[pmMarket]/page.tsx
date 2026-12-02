@@ -8,7 +8,7 @@ import { useBalances, useMarket } from "@/hooks/useVerdict";
 import { useNow } from "@/hooks/useClock";
 import { phaseOf } from "@/lib/phase";
 import { fmtAmount, fmtBondRule, fmtCents, fmtDate, fmtUsdc, shortAddr } from "@/lib/format";
-import { computeBond, totalVotes } from "@/lib/verdict";
+import { bondDoubled, proposalBond, totalVotes } from "@/lib/verdict";
 import { explorerAccount } from "@/lib/constants";
 import { whoIs } from "@/lib/demo/personas";
 import { describeError } from "@/lib/errors";
@@ -58,7 +58,7 @@ export default function MarketPage() {
   const yesBal = Number(balances?.tokens[meta.yesMint.toBase58()] ?? BigInt(0)) / 1e6;
   const noBal = Number(balances?.tokens[meta.noMint.toBase58()] ?? BigInt(0)) / 1e6;
   const priced = pm && (pm.hasLiquidity || pm.resolved);
-  const bond = meta.status === "open" ? (vault ? computeBond(meta, vault) : null) : meta.bondAmount;
+  const bond = meta.status === "open" ? (vault ? proposalBond(meta, vault) : null) : meta.bondAmount;
 
   return (
     <div className="wrap">
@@ -92,7 +92,10 @@ export default function MarketPage() {
               <dt>{meta.status === "open" ? "Bond to propose (now)" : "Bond posted per side"}</dt>
               <dd className="num">
                 {bond ? `${fmtUsdc(bond)} mUSDC` : "…"}
-                <div className="small faint">{fmtBondRule(meta)}</div>
+                <div className="small faint">
+                  {fmtBondRule(meta)}
+                  {bondDoubled(meta) && ", at least double the bond of the aborted dispute"}
+                </div>
               </dd>
               <dt>Dispute round</dt>
               <dd className="num">

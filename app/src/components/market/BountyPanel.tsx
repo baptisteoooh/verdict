@@ -10,7 +10,7 @@ import { MUSDC_MINT } from "@/lib/constants";
 
 /**
  * Resolution bounty: anyone can top it up until the market resolves. It is paid
- * to the unchallenged proposer, or shared by the majority jurors of a dispute.
+ * to whoever was right: the proposer, or the challenger who caught a wrong proposal.
  */
 export function BountyPanel({
   meta,
@@ -29,6 +29,8 @@ export function BountyPanel({
   const pendingFees = resolved ? new BN(0) : (fees ?? new BN(0));
   const total = meta.bounty.add(pendingFees);
   const usdc = balances?.tokens[MUSDC_MINT.toBase58()];
+  // Disputes settled before the v2.1 rules paid the bounty into the juror pool instead.
+  const paidToJurors = meta.disputed && meta.jurorPool.gt(meta.bondAmount.sub(meta.bondAmount.divn(2)));
 
   async function fund() {
     const value = Number(amount);
@@ -49,12 +51,16 @@ export function BountyPanel({
       </p>
       <p className="small muted" style={{ marginTop: 0 }}>
         {resolved ? (
-          <>Paid out at resolution{meta.disputed ? " to the majority jurors" : " to the proposer"}.</>
+          <>
+            Paid out at resolution
+            {paidToJurors ? " to the majority jurors" : meta.disputed ? " to the party the jury backed" : " to the proposer"}.
+          </>
         ) : (
           <>
             {fmtUsdc(meta.bounty)} funded
-            {pendingFees.gtn(0) && <> + {fmtUsdc(pendingFees)} pm-AMM creator fees, swept in at finalize</>}. Goes to the
-            proposer if unchallenged, otherwise to the jurors who side with the final outcome.
+            {pendingFees.gtn(0) && <> + {fmtUsdc(pendingFees)} pm-AMM creator fees, swept in at finalize</>}. Goes to
+            whoever was right: the proposer if unchallenged, otherwise the side the jury backs. Aborted disputes add
+            20% of each bond to it.
           </>
         )}
       </p>

@@ -41,10 +41,26 @@ Alice (creator & trader), Bob (proposer), Carol (challenger), Juror 1, Juror 2, 
   grants per hour) (reserved before any network call, released if the transfer fails), the
   funder keeps a 0.1 SOL reserve, PDAs (off-curve addresses) are refused.
 - Jurors register through the dev-mode path when `WORLD_ID_MOCK=1` (labelled *Dev mode* in the UI).
-- The full story takes ~12 minutes: Alice creates a 6-min market and buys YES, Juror 3 buys a little
-  YES; after close Bob proposes the wrong side, Carol challenges; Jurors 1–2 register and vote
-  (Juror 3 is blocked: he holds YES; Bob and Carol are blocked as parties); anyone finalizes; Carol
-  gets her bond + half of Bob's, Jurors 1–2 claim 2.5 mUSDC each, YES holders claim winnings.
+- The full story takes ~12 minutes: Jurors 1–2 register, Alice creates a 6-min market and buys YES,
+  Juror 3 buys a little YES; after close Bob proposes the wrong side, Carol challenges; Jurors 1–2
+  vote (Juror 3 is blocked: he holds YES; Bob and Carol are blocked as parties; a juror who registers
+  after trading closed can't judge the market); anyone finalizes; Carol gets her bond + half of Bob's
+  + the bounty, Jurors 1–2 claim 2.5 mUSDC each (the other half), YES holders claim winnings.
+
+## Resolution rules (program v2.1)
+
+- **Bond.** Proposing posts `clamp(pool × bps, min, max)` mUSDC; a challenge posts the same amount.
+  After an aborted dispute the next proposal's bond is at least double the previous one
+  (`max(clamp(…), 2 × last bond)`); the app shows the bond the program will actually charge.
+- **Payouts.** The bounty (creator top-ups, swept pm-AMM creator fees, abort penalties) always goes to
+  whoever was right: the unchallenged proposer, or the party the jury backs, who also gets its own
+  bond back plus half of the loser's. Majority jurors share the other half of the losing bond.
+- **No decision.** No quorum or a tie extends the vote; after the last extension anyone can abort:
+  each party gets its bond back minus 20%, both penalties go to the bounty, the market reopens.
+- **Jurors.** Only jurors registered before the market's trading closed can vote on it (an abort
+  doesn't reset this). Parties and wallets holding YES/NO in their own ATAs are refused. Tiny
+  amounts (≤ 0.01 token) that anyone could send to a juror to block the vote are burned in the
+  vote transaction itself (SPL `burn` signed by the juror); larger positions still block.
 
 ## Environment variables
 
@@ -96,9 +112,9 @@ Every market is a [Solana Action](https://solana.com/docs/advanced/actions), so 
 |---|---|
 | `GET /actions.json` | Maps `/market/*` to `/api/actions/market/*`, so a market page URL unfurls as its Blink. |
 | `GET /api/actions/market/{pmMarket}` | Live state of the market and the buttons that apply now: *Vote YES / NO* (jury vote running), *Challenge* with the bond (challenge window), *Propose YES / NO* with the computed bond (trading ended, nothing proposed), *Fund bounty* with an mUSDC amount (until resolved). Resolved markets return `disabled: true`. `?action=` (and `&side=`) narrows the Blink to one action. |
-| `POST /api/actions/market/{pmMarket}?action=vote&side=yes\|no` | Vote. Checks first: registered juror, registered before the proposal, not the proposer or challenger, no YES/NO tokens in its ATAs, not voted yet this round, enough SOL for the vote account. |
+| `POST /api/actions/market/{pmMarket}?action=vote&side=yes\|no` | Vote. Checks first: registered juror, registered before trading closed, not the proposer or challenger, no more than 0.01 YES/NO in its ATAs (dust is burned in the same transaction, before the vote), not voted yet this round, enough SOL for the vote account. |
 | `POST …?action=challenge` | Challenge. Registered juror, not the proposer, inside the window, mUSDC ≥ bond. |
-| `POST …?action=propose&side=yes\|no` | Propose. Registered juror, trading ended, mUSDC ≥ bond (`clamp(pool × bps, min, max)`, as on-chain). |
+| `POST …?action=propose&side=yes\|no` | Propose. Registered juror, trading ended, mUSDC ≥ bond (`max(clamp(pool × bps, min, max), 2 × last bond)`, as on-chain; the last bond is 0 unless a dispute was aborted). |
 | `POST …?action=fund&amount={amount}` | Fund the bounty. 0 < amount ≤ 10,000 mUSDC, 6 decimals max, mUSDC balance covers it. |
 | `OPTIONS` on both | CORS preflight. |
 

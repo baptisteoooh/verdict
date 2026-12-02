@@ -35,9 +35,10 @@ export default function Home() {
           <li>
             <strong>A jury decides disputes</strong>
             <span>
-              World ID–verified humans vote, once a quorum is reached. A juror whose own wallet holds YES or NO in that
-              market is barred on-chain (a best-effort check, not proof of no stake). The majority side wins the bonds;
-              majority jurors share half the losing bond plus the bounty.
+              World ID–verified humans registered before trading closed vote, once a quorum is reached. A juror whose own
+              wallet holds YES or NO in that market is barred on-chain (a best-effort check, not proof of no stake). The
+              side the jury backs gets its bond back, half the losing bond and the bounty; majority jurors share the
+              other half.
             </span>
           </li>
         </ol>

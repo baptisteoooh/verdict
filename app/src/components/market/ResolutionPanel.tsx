@@ -5,18 +5,20 @@ import { useCallback, useState } from "react";
 import BN from "bn.js";
 import { PublicKey } from "@solana/web3.js";
 import {
+  abortSplit,
+  bondDoubled,
   buildAbortDispute,
   buildChallenge,
   buildClaimJurorReward,
   buildFinalize,
   buildPropose,
-  computeBond,
   decision,
   disputePayout,
   fetchVote,
   finalizeWinner,
   jurorShare,
   majoritySide,
+  proposalBond,
   totalVotes,
   type MetaView,
   type Side,
@@ -103,11 +105,15 @@ export function ResolutionPanel({
   const me = publicKey?.toBase58();
   const { data: juror, loading: jurorLoading } = useJuror(publicKey);
 
-  // Bond of a new proposal scales with the pool; a challenge matches the stored bond.
-  const nextBond = vault ? computeBond(meta, vault) : null;
+  // Bond of a new proposal scales with the pool (and at least doubles after an aborted dispute);
+  // a challenge matches the stored bond.
+  const nextBond = vault ? proposalBond(meta, vault) : null;
   const activeBond = meta.status === "open" ? nextBond : meta.bondAmount;
   const bond = activeBond ? fmtUsdc(activeBond, 2) : "…";
   const bountyNow = meta.bounty.add(fees ?? new BN(0));
+  const bondRule = bondDoubled(meta)
+    ? `${fmtBondRule(meta)}, and at least double the ${fmtUsdc(meta.bondAmount)} mUSDC bond of the aborted dispute`
+    : fmtBondRule(meta);
 
   // meta is a fresh object on every poll: key the fetcher on the address string and round.
   const metaAddr = meta.address.toBase58();
@@ -154,7 +160,7 @@ export function ResolutionPanel({
     body = (
       <p className="muted" style={{ margin: 0 }}>
         Once trading closes on {fmtDate(meta.endTs)}, any registered juror can propose the outcome by posting a bond,
-        currently <strong>{bond} mUSDC</strong> ({fmtBondRule(meta)}). A wrong proposal can be challenged with an equal
+        currently <strong>{bond} mUSDC</strong> ({bondRule}). A wrong proposal can be challenged with an equal
         bond and sent to a jury.
       </p>
     );
@@ -163,13 +169,22 @@ export function ResolutionPanel({
       <>
         {meta.round > 0 && (
           <p className="callout">
-            Dispute aborted, market reopened (round {meta.round + 1}). The jury reached no decision, so both bonds were
-            refunded. A new proposal starts a fresh dispute.
+            Dispute aborted, market reopened (round {meta.round + 1}). The jury reached no decision,{" "}
+            {bondDoubled(meta) ? (
+              <>
+                so each party got its {fmtUsdc(meta.bondAmount)} mUSDC bond back minus a 20% penalty, and the{" "}
+                {fmtUsdc(abortSplit(meta.bondAmount).penalty.muln(2))} mUSDC in penalties went to the bounty. The next
+                bond is at least double the last one.
+              </>
+            ) : (
+              <>so both bonds were refunded.</>
+            )}{" "}
+            A new proposal starts a fresh dispute.
           </p>
         )}
         <p className="muted" style={{ marginTop: 0 }}>
           Trading has closed. Read the rules and propose what happened. You post a <strong>{bond} mUSDC</strong> bond (
-          {fmtBondRule(meta)}). If nobody challenges within {fmtDuration(meta.livenessSecs)}, you get it back
+          {bondRule}). If nobody challenges within {fmtDuration(meta.livenessSecs)}, you get it back
           {bountyNow.gtn(0) ? <> plus the {fmtUsdc(bountyNow)} mUSDC bounty</> : null}.
         </p>
         {notJuror ? (
@@ -208,8 +223,8 @@ export function ResolutionPanel({
         </p>
         {mine ? (
           <p className="callout">
-            You made this proposal. If nobody challenges it, your bond comes back when it’s finalized; if it is
-            challenged, the jury decides who keeps both bonds.
+            You made this proposal. If nobody challenges it, your bond comes back with the bounty when it’s finalized;
+            if it is challenged, the side the jury backs gets its bond back, half of the other side’s and the bounty.
           </p>
         ) : notJuror ? (
           <JurorGate demo={demo} />
@@ -219,7 +234,9 @@ export function ResolutionPanel({
               Disagree? Challenge with the same {bond} mUSDC bond. A jury of registered jurors decides; those holding
               YES or NO in their own wallet’s token accounts for this market are blocked from voting (a best-effort
               check). The side the jury backs gets its bond back plus half of the other side’s
-              {split && <> ({fmtUsdc(split.winner)} mUSDC in total)</>}.
+              {bountyNow.gtn(0) ? <> and the {fmtUsdc(bountyNow)} mUSDC bounty</> : null}
+              {split && <> ({fmtUsdc(split.winner)} mUSDC in total)</>}; the jurors who side with it share the other
+              half.
             </p>
             <button
               className="btn btn-brass btn-lg btn-block"
@@ -281,17 +298,20 @@ export function ResolutionPanel({
     );
   } else if (phase === "abortable") {
     const tie = totalVotes(meta) >= meta.minVotes;
+    const { refund, penalty } = abortSplit(meta.bondAmount);
     body = (
       <>
         <Tally meta={meta} />
         <p className="callout callout-warn">
           Still no decision after {meta.maxExtensions} extension{meta.maxExtensions === 1 ? "" : "s"} (
           {tie ? "the jury is tied" : `quorum not reached, ${totalVotes(meta)} of ${meta.minVotes} votes`}). Anyone can abort
-          the dispute: both bonds go back to {whoIs(meta.proposer)} and {whoIs(meta.challenger)}, and the market reopens
-          for a new proposal (round {meta.round + 2}).
+          the dispute: {whoIs(meta.proposer)} and {whoIs(meta.challenger)} each get {fmtUsdc(refund)} mUSDC back (their
+          bond minus a 20% penalty), the {fmtUsdc(penalty.muln(2))} mUSDC in penalties is added to the bounty, and the
+          market reopens for a new proposal (round {meta.round + 2}) with a bond of at least{" "}
+          {fmtUsdc(meta.bondAmount.muln(2))} mUSDC.
         </p>
         <button className="btn btn-brass btn-lg btn-block" disabled={needWallet || !!busy} onClick={abort}>
-          Abort the dispute and refund both bonds
+          Abort the dispute (bonds refunded minus 20%)
         </button>
       </>
     );
@@ -307,9 +327,10 @@ export function ResolutionPanel({
           {meta.status === "disputed" && split ? (
             <>
               {whoIs(winner)}
-              {me === winner.toBase58() ? " (you)" : ""} gets {fmtUsdc(split.winner)} mUSDC (their bond plus half of{" "}
-              {whoIs(winner.equals(meta.proposer) ? meta.challenger : meta.proposer)}’s); the jurors who voted{" "}
-              {sideLabel(outcome)} share {fmtUsdc(split.jurors)} mUSDC (the other half plus the bounty).
+              {me === winner.toBase58() ? " (you)" : ""} gets {fmtUsdc(split.winner)} mUSDC (their bond, half of{" "}
+              {whoIs(winner.equals(meta.proposer) ? meta.challenger : meta.proposer)}’s
+              {bountyNow.gtn(0) ? <> and the {fmtUsdc(bountyNow)} mUSDC bounty</> : null}); the jurors who voted{" "}
+              {sideLabel(outcome)} share {fmtUsdc(split.jurors)} mUSDC (the other half of the losing bond).
             </>
           ) : (
             <>
