@@ -5,6 +5,8 @@ import BN from "bn.js";
 import { PublicKey } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import { DemoWalletAdapter } from "@/lib/demo/DemoWalletAdapter";
+import { rememberDemoMarket } from "@/components/DemoGuide";
 import { useTx } from "@/components/TxProvider";
 import { useBalances, useConfig } from "@/hooks/useVerdict";
 import { useNow } from "@/hooks/useClock";
@@ -24,7 +26,7 @@ type PresetId = (typeof PRESETS)[number]["id"];
 export default function CreatePage() {
   const router = useRouter();
   const { connection } = useConnection();
-  const { publicKey } = useWallet();
+  const { publicKey, wallet } = useWallet();
   const { setVisible } = useWalletModal();
   const { run, notify, busy } = useTx();
   const now = useNow();
@@ -96,12 +98,14 @@ export default function CreatePage() {
       );
     }
     setStep("idle");
+    if (wallet?.adapter instanceof DemoWalletAdapter) rememberDemoMarket(target);
     router.push(`/market/${target}`);
   }
 
   return (
     <div className="wrap" style={{ maxWidth: 760 }}>
-      <h1 className="page-title">Open a market</h1>
+      <title>Create a market</title>
+      <h1 className="page-title">Create a market</h1>
       <p className="lede">
         Verdict creates the market on the PREDICT pm-AMM and becomes its resolution authority. Nobody — including you —
         can settle it except through a bonded proposal and, if challenged, a jury.

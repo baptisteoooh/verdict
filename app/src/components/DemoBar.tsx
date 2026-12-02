@@ -9,6 +9,7 @@ import { refreshAll } from "@/hooks/usePoll";
 import { MUSDC_MINT } from "@/lib/constants";
 import { fmtUsdc } from "@/lib/format";
 import { useTx } from "./TxProvider";
+import { DemoGuide, useGuideOpen } from "./DemoGuide";
 
 const RETRY_MS = 60_000;
 /** The mUSDC faucet allows one claim per wallet per hour: don't auto-retry sooner. */
@@ -31,6 +32,7 @@ export function DemoBar({ balances }: { balances: Balances | undefined }) {
   const attempts = useRef(new Map<string, number>());
   const faucetFailed = useRef(new Map<string, number>());
   const onboardStarted = useRef(false);
+  const [guideOpen, setGuideOpen] = useGuideOpen();
 
   const address = publicKey?.toBase58() ?? null;
   const persona = adapter && address ? personaOf(address) : null;
@@ -139,7 +141,7 @@ export function DemoBar({ balances }: { balances: Balances | undefined }) {
           className="dev-tag"
           title="These keypairs live in this browser's storage. Never send real funds to them. Demo mode: World ID verification simulated."
         >
-          Demo wallet — devnet only
+          Demo wallets
         </span>
         <div className="persona-list" role="group" aria-label="Act as">
           {PERSONAS.map((p) => {
@@ -191,7 +193,16 @@ export function DemoBar({ balances }: { balances: Balances | undefined }) {
             </>
           ) : null}
         </span>
+        <button
+          type="button"
+          className="guide-toggle"
+          aria-expanded={guideOpen}
+          onClick={() => setGuideOpen(!guideOpen)}
+        >
+          {guideOpen ? "Hide guide" : "Guided demo"}
+        </button>
       </div>
+      <DemoGuide adapter={adapter} activePersona={persona?.id ?? null} open={guideOpen} />
     </div>
   );
 }
