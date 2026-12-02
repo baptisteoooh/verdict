@@ -1,23 +1,27 @@
-# Verdict — prediction markets you can trust
+# Verdict — bonded disputes and a human jury for pm-AMM markets
 
-**Disputes settled by verified humans with no stake in the outcome.**
+> *"The resolution authority picks the winning outcome. There is no oracle, timelock or dispute
+> process yet."* — [PREDICT pm-AMM, §7 Limitations](https://predict-pm-amm.dev/)
 
-Verdict is a resolution layer for prediction markets on Solana. Markets trade on the
-[PREDICT pm-AMM](https://predict-pm-amm.dev/); Verdict replaces "the creator decides the outcome"
-with a bonded, optimistic process and, when an outcome is contested, a jury of
-[World ID](https://world.org/world-id)–verified humans who are **barred on-chain from judging a market they hold a position in**.
+Verdict adds that missing dispute process. Markets still trade on the
+[PREDICT pm-AMM](https://predict-pm-amm.dev/), but they are created *through* Verdict, which holds
+their resolution authority. Outcomes are proposed with a bond, can be challenged with an equal bond,
+and contested outcomes go to a quorum of [World ID](https://world.org/world-id)–verified humans —
+one human, one vote — who cannot be a party to the dispute and are refused if they hold the market's
+YES/NO tokens in their wallet. It targets the markets no price feed can settle: subjective questions
+like *"Did the summit end with a signed agreement?"*
 
-> Built for the Solana *Perps & Prediction Markets* hackathon (Dec 2026). Live on **devnet**.
+> Built solo for the Solana *Perps & Prediction Markets* hackathon (1–8 Dec 2026). Live on **devnet**.
 
 ---
 
 ## The problem
 
-A prediction market is only as good as its resolution. Today, most markets are settled either by a
-single admin (pm-AMM: the market creator) or by token-weighted votes where voters can hold positions
-in the very markets they decide. In 2026 alone, more than 1,150 Polymarket markets went to dispute,
-and voters with positions in disputed markets were documented. pm-AMM's own docs list "oracle/dispute"
-as an open problem.
+A prediction market is only as good as its resolution. On pm-AMM today the market creator decides
+the outcome alone; the pm-AMM builder kit lists "a dispute window" as an open resolution idea. Elsewhere,
+token-weighted votes let the largest holders decide, including holders with positions in the very
+markets they judge. Price feeds solve price questions, but most interesting markets are about events,
+where someone has to judge what happened.
 
 ## How Verdict works
 

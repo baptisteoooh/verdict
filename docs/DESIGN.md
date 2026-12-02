@@ -1,8 +1,8 @@
 # Verdict — design notes (v2)
 
 **Pitch:** prediction markets whose outcome you can trust. Verdict replaces "the admin decides" with
-bonded optimistic resolution and, when contested, a jury of unique humans (World ID) who are barred from
-judging markets they hold a position in. Built on PREDICT's pm-AMM (devnet).
+bonded optimistic resolution and, when contested, a jury of unique humans (World ID) who cannot be a
+party to the dispute and are refused if they hold the market's YES/NO tokens in their own wallet. Built on PREDICT's pm-AMM (devnet).
 
 ## Why
 - Resolution is the main pain point of prediction markets (Polymarket/UMA disputes, voters with

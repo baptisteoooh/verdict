@@ -113,7 +113,7 @@ export default function CreatePage() {
           <input
             id="q"
             className="input"
-            placeholder="Will SOL close above $250 on Dec 31?"
+            placeholder="Will the city council adopt the new bike-lane plan by Dec 31?"
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             autoComplete="off"
@@ -128,7 +128,7 @@ export default function CreatePage() {
           <textarea
             id="r"
             className="input"
-            placeholder="Resolves YES if the CoinGecko SOL/USD daily close on Dec 31, 2026 is above $250. Otherwise NO."
+            placeholder="YES if the council publishes an adopted resolution approving the plan by Dec 31, 2026, 23:59 local time. Announcements, drafts and committee votes don't count. Otherwise NO."
             value={rules}
             onChange={(e) => setRules(e.target.value)}
           />
