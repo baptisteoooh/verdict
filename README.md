@@ -70,6 +70,8 @@ not by an off-chain committee.
 - **Demo mode**: open the app and pick *Demo wallets* — switch between personas (creator, proposer,
   challenger, jurors) and play the whole story in one browser, funded automatically with devnet SOL and
   test mUSDC. Or connect Phantom / Solflare / Backpack on devnet.
+- **Blinks**: “Share as Blink” on a market page copies a dial.to link; anyone can then propose, challenge,
+  vote or fund the bounty from a Blink-capable wallet or dial.to, with the market's live state (devnet).
 - Shortest market duration is ~6 minutes; challenge window 2 minutes; jury vote 3 minutes; quorum
   2 jurors (demo settings).
 - **In demo mode, World ID verification is simulated** so that judges can play every role in one

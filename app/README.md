@@ -85,6 +85,31 @@ Alice (creator & trader), Bob (proposer), Carol (challenger), Juror 1, Juror 2, 
 
 Dev mode (`WORLD_ID_MOCK=1`) skips steps 1–3's proof, records the bytes `"mock"` as the proof, is capped at 30 registrations per hour, and is labelled in the UI (`/api/juror/mode` and the register response both return `mode: "mock"`).
 
+## Solana Actions (Blinks)
+
+Every market is a [Solana Action](https://solana.com/docs/advanced/actions), so its link unfurls as a Blink
+(wallets with Blinks enabled, dial.to, X). The market page's **Share as Blink** button copies
+`https://dial.to/?action=solana-action:<action URL>&cluster=devnet`.
+
+| Route | What |
+|---|---|
+| `GET /actions.json` | Maps `/market/*` to `/api/actions/market/*`, so a market page URL unfurls as its Blink. |
+| `GET /api/actions/market/{pmMarket}` | Live state of the market and the buttons that apply now: *Vote YES / NO* (jury vote running), *Challenge* with the bond (challenge window), *Propose YES / NO* with the computed bond (trading ended, nothing proposed), *Fund bounty* with an mUSDC amount (until resolved). Resolved markets return `disabled: true`. `?action=` (and `&side=`) narrows the Blink to one action. |
+| `POST /api/actions/market/{pmMarket}?action=vote&side=yes\|no` | Vote. Checks first: registered juror, registered before the proposal, not the proposer or challenger, no YES/NO tokens in its ATAs, not voted yet this round, enough SOL for the vote account. |
+| `POST …?action=challenge` | Challenge. Registered juror, not the proposer, inside the window, mUSDC ≥ bond. |
+| `POST …?action=propose&side=yes\|no` | Propose. Registered juror, trading ended, mUSDC ≥ bond (`clamp(pool × bps, min, max)`, as on-chain). |
+| `POST …?action=fund&amount={amount}` | Fund the bounty. 0 < amount ≤ 10,000 mUSDC, 6 decimals max, mUSDC balance covers it. |
+| `OPTIONS` on both | CORS preflight. |
+
+`POST` takes `{ "account": "<wallet>" }` and returns `{ type: "transaction", transaction, message }`: an
+**unsigned** legacy transaction with the account as fee payer and a fresh blockhash. The server never
+signs. A failed check returns `{ message }` with a 4xx status, so the Blink shows why. Every response
+carries `Access-Control-Allow-Origin: *`, `X-Action-Version: 2.4` and
+`X-Blockchain-Ids: solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` (devnet). These routes are cross-origin by
+design, so they skip the same-origin guard; they validate every pubkey and amount, are rate limited per IP
+(GET 120/min, POST 30/min), read the chain through the server RPC only, and redact errors.
+The icon is `public/blink-icon.png` (512×512).
+
 ## Known limits
 
 - The real World ID path is implemented against IDKit 4.6 / verify API v4 but has not been exercised end to end (needs `WORLD_RP_ID` and `WORLD_RP_SIGNING_KEY`). The dev-mode transaction was verified by devnet simulation.
@@ -112,4 +137,4 @@ Root directory `app`, framework Next.js, default build command. Set these in Pro
 
 - The attester, the program upgrade authority and the funder must be **three distinct keypairs**. A leaked funder key then only loses demo SOL; a leaked attester key can mint jurors but can't upgrade the program.
 - Mark the secret keys as *Sensitive* in Vercel and never give them a `NEXT_PUBLIC_` prefix.
-- Every `POST /api/*` requires `Content-Type: application/json` and refuses cross-site requests (`Sec-Fetch-Site` / `Origin` checks). Client IPs come from `x-real-ip` / `x-vercel-forwarded-for`, which Vercel sets.
+- Every `POST /api/*` except the Solana Actions routes (`/api/actions/*`, cross-origin by design) requires `Content-Type: application/json` and refuses cross-site requests (`Sec-Fetch-Site` / `Origin` checks). Client IPs come from `x-real-ip` / `x-vercel-forwarded-for`, which Vercel sets.

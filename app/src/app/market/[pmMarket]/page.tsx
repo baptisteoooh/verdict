@@ -17,6 +17,7 @@ import { Timeline } from "@/components/market/Timeline";
 import { TradePanel } from "@/components/market/TradePanel";
 import { ResolutionPanel } from "@/components/market/ResolutionPanel";
 import { BountyPanel } from "@/components/market/BountyPanel";
+import { ShareBlink } from "@/components/market/ShareBlink";
 
 function parseKey(v: unknown): PublicKey | null {
   try {
@@ -66,6 +67,7 @@ export default function MarketPage() {
           <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             <StatusBadge meta={meta} />
             <span className="small faint num">Case {meta.marketId.toString(16).slice(-6).toUpperCase()}</span>
+            <ShareBlink pmMarket={meta.pmMarket.toBase58()} />
           </div>
           <h1>{meta.question}</h1>
         </div>
