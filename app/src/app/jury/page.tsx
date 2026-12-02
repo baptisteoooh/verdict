@@ -8,6 +8,7 @@ import { useTx } from "@/components/TxProvider";
 import { usePoll } from "@/hooks/usePoll";
 import { useNow } from "@/hooks/useClock";
 import { useBalances, useConfig, useMarkets } from "@/hooks/useVerdict";
+import { isListed } from "@/lib/listing";
 import {
   buildClaimJurorReward,
   buildVote,
@@ -50,7 +51,8 @@ export default function JuryPage() {
   const { run, runCustom, notify, busy } = useTx();
   const now = useNow();
   const { data: config } = useConfig();
-  const { data: markets, error: marketsError } = useMarkets(10_000);
+  const { data: allMarkets, error: marketsError } = useMarkets(10_000);
+  const markets = useMemo(() => allMarkets?.filter((m) => isListed(m.meta)), [allMarkets]);
 
   const { data: mode } = usePoll<Mode>(
     async () => (await fetch("/api/juror/mode", { cache: "no-store" })).json(),
@@ -81,14 +83,19 @@ export default function JuryPage() {
   const challengeable = byPhase(["challenge"]);
   const needProposal = byPhase(["awaiting"]);
   const toSettle = byPhase(["finalizable", "extendable", "abortable"]).filter((m) => m.status !== "disputed");
+  const decided = (markets ?? [])
+    .map((m) => m.meta)
+    .filter((m) => m.status === "resolved" && m.disputed)
+    .sort((a, b) => b.resolvedTs - a.resolvedTs)
+    .slice(0, 5);
   const mints = useMemo(() => disputes.flatMap((d) => [d.yesMint, d.noMint]), [disputes]);
   const { data: balances } = useBalances(publicKey, mints, 10_000);
 
   const metaByAddr = useMemo(() => {
     const m = new Map<string, MetaView>();
-    (markets ?? []).forEach((r) => m.set(r.meta.address.toBase58(), r.meta));
+    (allMarkets ?? []).forEach((r) => m.set(r.meta.address.toBase58(), r.meta));
     return m;
-  }, [markets]);
+  }, [allMarkets]);
   // Votes are per dispute round: only a vote in the market's current round counts.
   const voteByRound = useMemo(() => {
     const m = new Map<string, VoteView>();
@@ -228,7 +235,7 @@ export default function JuryPage() {
           </section>
           {config && (
             <section className="panel small">
-              <dl className="kv">
+              <dl className="kv kv-stack">
                 <dt>Registered jurors</dt>
                 <dd className="num">{config.jurorCount}</dd>
                 <dt>Bond per side</dt>
@@ -363,6 +370,17 @@ export default function JuryPage() {
           <QueueList title="Open to challenge" items={challengeable} note={(m) => <>Proposed <strong className={`side-${m.proposedOutcome}`}>{sideLabel(m.proposedOutcome)}</strong> · <Countdown to={m.proposalTs + m.livenessSecs} /> left to challenge</>} />
           <QueueList title="Needs a proposal" items={needProposal} note={() => <>Trading closed · any juror can propose the outcome</>} />
           <QueueList title="Ready to settle" items={toSettle} note={() => <>Anyone can finalize it</>} />
+          <QueueList
+            title="Decided by the jury"
+            items={decided}
+            note={(m) => (
+              <>
+                Resolved <strong className={`side-${m.finalOutcome}`}>{sideLabel(m.finalOutcome)}</strong> · jury{" "}
+                {Math.max(m.votesYes, m.votesNo)}–{Math.min(m.votesYes, m.votesNo)} ·{" "}
+                {m.finalOutcome === m.proposedOutcome ? "proposal upheld" : "proposal overturned"}
+              </>
+            )}
+          />
           {publicKey && pastVotes.length > 0 && (
             <>
               <h2 className="section-title" style={{ margin: "36px 0 14px" }}>

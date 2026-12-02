@@ -160,7 +160,7 @@ export default function MarketPage() {
       <nav className="crumbs" aria-label="Breadcrumb">
         <Link href="/">Markets</Link> / Case {caseNo}
       </nav>
-      <div className="market-head">
+      <div className={`market-head${resolved ? " is-resolved" : ""}`}>
         <div>
           <div className="head-meta">
             <StatusBadge meta={meta} />

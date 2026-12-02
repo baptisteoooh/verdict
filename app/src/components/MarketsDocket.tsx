@@ -7,6 +7,7 @@ import { needsAction, phaseOf, phaseRank, type Phase } from "@/lib/phase";
 import { PhaseClock, PriceMeter, Skeleton, StatusBadge } from "./ui";
 import { fmtUsdc } from "@/lib/format";
 import { describeError } from "@/lib/errors";
+import { isListed } from "@/lib/listing";
 
 type Filter = "action" | "trading" | "resolved" | "all";
 const FILTERS: { id: Filter; label: string; match: (p: Phase) => boolean }[] = [
@@ -17,7 +18,8 @@ const FILTERS: { id: Filter; label: string; match: (p: Phase) => boolean }[] = [
 ];
 
 export function MarketsDocket() {
-  const { data, error, loading } = useMarkets();
+  const { data: all, error, loading } = useMarkets();
+  const data = useMemo(() => all?.filter((r) => isListed(r.meta)), [all]);
   const now = useNow();
   const [picked, setPicked] = useState<Filter | null>(null);
   const counts = useMemo(() => {
@@ -28,8 +30,7 @@ export function MarketsDocket() {
     });
     return c;
   }, [data, now]);
-  // Default to what needs someone, else everything.
-  const filter: Filter = picked ?? (counts.action > 0 ? "action" : "all");
+  const filter: Filter = picked ?? "all";
   const setFilter = setPicked;
 
   const rows = useMemo(() => {
@@ -41,7 +42,11 @@ export function MarketsDocket() {
       .sort((a, b) => {
         const d = phaseRank(a.phase) - phaseRank(b.phase);
         if (d) return d;
-        if (a.phase === "resolved") return b.meta.resolvedTs - a.meta.resolvedTs;
+        if (a.phase === "resolved") {
+          // Jury-settled cases first: they show the whole process.
+          if (a.meta.disputed !== b.meta.disputed) return a.meta.disputed ? -1 : 1;
+          return b.meta.resolvedTs - a.meta.resolvedTs;
+        }
         return a.meta.endTs - b.meta.endTs;
       });
   }, [data, filter, now]);

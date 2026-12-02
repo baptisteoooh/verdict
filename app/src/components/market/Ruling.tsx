@@ -80,10 +80,7 @@ export function RulingRecord({ meta }: { meta: MetaView }) {
       </ol>
 
       <div className={`ruling ${final}`}>
-        <div>
-          <div className="ruling-k">Ruling</div>
-          <div className="ruling-v">Resolved {sideLabel(final)}</div>
-        </div>
+        <div className="ruling-v">Resolved {sideLabel(final)}</div>
         <div className="ruling-how">
           <strong>{meta.disputed ? (overturned ? "Proposal overturned" : "Proposal upheld") : "Unchallenged"}</strong>
           {fmtDate(meta.resolvedTs)}

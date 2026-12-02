@@ -5,6 +5,7 @@
    NO orange (a complementary, colour-blind-safe pair, always labelled),
    white for the one primary action on a screen. */
 :root {
+  --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.4 4.8 9 10 3' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --bg: #0b0c0e;
   --bg-1: #111215;
   --bg-2: #17181c;
@@ -442,8 +443,14 @@ p {
   opacity: 0.55;
 }
 .guide-step.done .g-title::before {
-  content: "✓";
-  color: var(--text);
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  background: currentColor;
+  -webkit-mask: var(--check) center / contain no-repeat;
+  mask: var(--check) center / contain no-repeat;
 }
 .guide-step.current {
   border-color: var(--primary);
@@ -597,9 +604,8 @@ p {
   color: var(--text);
 }
 .badge-action {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: var(--primary-ink);
+  border-color: var(--text);
+  color: var(--text);
   font-weight: 600;
 }
 .badge-jury {
@@ -1177,6 +1183,8 @@ details > summary {
   color: var(--text-2);
 }
 .ledger .amt {
+  font-size: 16px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1659,7 +1667,14 @@ a.case-row:hover {
   color: var(--text);
 }
 .toast-success .toast-head strong::before {
-  content: "✓ ";
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  background: currentColor;
+  -webkit-mask: var(--check) center / contain no-repeat;
+  mask: var(--check) center / contain no-repeat;
 }
 .toast-error {
   border-color: rgba(255, 107, 129, 0.5);
@@ -1741,15 +1756,19 @@ a.case-row:hover {
   .big-price {
     text-align: left;
   }
-  .track,
-  .caseline {
+  .track {
     grid-template-columns: minmax(0, 1fr);
     gap: 14px;
   }
   .track li::before,
-  .track li::after,
-  .caseline::before {
+  .track li::after {
     display: none;
+  }
+  .caseline {
+    gap: 10px;
+  }
+  .market-grid .ruling-v {
+    font-size: 44px;
   }
   .steps,
   .guide-steps,
@@ -1774,12 +1793,41 @@ a.case-row:hover {
 }
 
 /* links inside running text stay visibly links */
-.lede a,
-.hiw p a,
-.hiw li a,
-.callout a,
-.hero-note a,
-.empty a {
+.lede a:not(.btn),
+.hiw p a:not(.btn),
+.hiw li a:not(.btn),
+.callout a:not(.btn),
+.hero-note a:not(.btn),
+.empty a:not(.btn) {
   text-decoration: underline;
   color: var(--text);
+}
+
+/* resolved market: the ruling outranks the question */
+.market-head.is-resolved h1 {
+  font-size: clamp(26px, 2.6vw, 34px);
+}
+.market-grid .ruling-v {
+  font-size: 60px;
+}
+
+/* label above value where values run long */
+.kv-stack {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+.kv-stack dd {
+  text-align: left;
+  margin-bottom: 10px;
+}
+.kv-stack dd:last-child {
+  margin-bottom: 0;
+}
+@media (max-width: 720px) {
+  .market-grid .ruling-v {
+    font-size: 40px;
+  }
+  .market-head.is-resolved h1 {
+    font-size: 26px;
+  }
 }
