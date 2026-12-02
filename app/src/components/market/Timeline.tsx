@@ -97,8 +97,8 @@ export function Timeline({ meta, pm }: { meta: MetaView; pm: PmMarketView | null
           </>
         ) : phase === "abortable" ? (
           <>
-            No decision after {meta.extensions} extension{meta.extensions === 1 ? "" : "s"}. Abort refunds both bonds and
-            reopens the market
+            No decision after {meta.extensions} extension{meta.extensions === 1 ? "" : "s"} ({meta.votesYes} Yes to{" "}
+            {meta.votesNo} No). Abort refunds both bonds and reopens the market
           </>
         ) : (
           <>Closed, {meta.votesYes} Yes to {meta.votesNo} No</>

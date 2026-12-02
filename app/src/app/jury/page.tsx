@@ -17,6 +17,7 @@ import {
   type MetaView,
   type Side,
   type VoteView,
+  decision,
 } from "@/lib/verdict";
 import { sendPartiallySigned } from "@/lib/tx";
 import { phaseOf, sideLabel } from "@/lib/phase";
@@ -269,7 +270,9 @@ export default function JuryPage() {
                           Voting closes in <Countdown to={d.disputeEndTs} />
                         </>
                       ) : (
-                        "Voting closed, awaiting finalize"
+                        decision(d)
+                          ? "Voting closed, ready to finalize"
+                          : "Voting closed without a decision: extend or abort on the market page"
                       )}
                     </span>
                   </div>

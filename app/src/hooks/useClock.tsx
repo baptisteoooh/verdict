@@ -12,7 +12,8 @@ const ClockCtx = createContext<number>(0);
 export function ClockProvider({ children }: { children: ReactNode }) {
   const { connection } = useConnection();
   const [offset, setOffset] = useState(0);
-  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  // 0 during prerender and hydration (server and client must render the same), real time right after.
+  const [now, setNow] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -34,7 +35,9 @@ export function ClockProvider({ children }: { children: ReactNode }) {
   }, [connection]);
 
   useEffect(() => {
-    const t = setInterval(() => setNow(Math.floor(Date.now() / 1000 + offset)), 1000);
+    const tick = () => setNow(Math.floor(Date.now() / 1000 + offset));
+    tick();
+    const t = setInterval(tick, 1000);
     return () => clearInterval(t);
   }, [offset]);
 

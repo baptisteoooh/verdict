@@ -248,6 +248,11 @@ export function ResolutionPanel({
         <Tally meta={meta} />
         {myVote ? (
           <p className="callout">You voted {sideLabel(myVote.outcome)}.</p>
+        ) : me === meta.proposer.toBase58() || me === meta.challenger.toBase58() ? (
+          <p className="callout">
+            You {me === meta.proposer.toBase58() ? "proposed this outcome" : "challenged this proposal"}, so you can’t sit
+            on its jury. The other registered jurors decide.
+          </p>
         ) : (
           <Link href="/jury" className="btn btn-brass btn-block" style={{ marginTop: 12 }}>
             Go to the jury room
@@ -275,11 +280,13 @@ export function ResolutionPanel({
       </>
     );
   } else if (phase === "abortable") {
+    const tie = totalVotes(meta) >= meta.minVotes;
     body = (
       <>
         <Tally meta={meta} />
         <p className="callout callout-warn">
-          Still no decision after {meta.maxExtensions} extension{meta.maxExtensions === 1 ? "" : "s"}. Anyone can abort
+          Still no decision after {meta.maxExtensions} extension{meta.maxExtensions === 1 ? "" : "s"} (
+          {tie ? "the jury is tied" : `quorum not reached, ${totalVotes(meta)} of ${meta.minVotes} votes`}). Anyone can abort
           the dispute: both bonds go back to {whoIs(meta.proposer)} and {whoIs(meta.challenger)}, and the market reopens
           for a new proposal (round {meta.round + 2}).
         </p>
