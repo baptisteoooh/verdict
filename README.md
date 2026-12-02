@@ -82,7 +82,7 @@ not by an off-chain committee.
 | `programs/verdict` | Anchor program (Rust) |
 | `programs/verdict/tests` | LiteSVM integration tests running against the **real pm-AMM and Metaplex binaries** dumped from devnet |
 | `app/` | Next.js web app (see `app/README.md`) |
-| `scripts/` | devnet config + market creation scripts, WSL build script |
+| `scripts/` | devnet config + market creation scripts, permissionless keeper (`keeper.cjs`: auto-finalizes ended windows), WSL build script |
 | `docs/DESIGN.md` | design notes |
 
 ### On-chain
