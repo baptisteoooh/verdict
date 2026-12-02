@@ -31,7 +31,7 @@ where someone has to judge what happened.
                               no challenge in window │ challenged (+equal bond)
                                                      ▼
                          finalize ◄── jury vote: quorum of World ID humans,
-                             │        registered before the proposal, no position
+                             │        registered before trading closed, not a party
                   pm-AMM market resolved through the market's Verdict PDA
 ```
 
@@ -41,25 +41,35 @@ where someone has to judge what happened.
    owned by that same PDA and is **swept into the market's resolution bounty**: the market pays for its
    own honest resolution. Anyone can top up the bounty (`fund_bounty`).
 3. **Propose** — after expiry, a verified human proposes the outcome by posting a bond of 1% of the pool
-   (min 10, max 1,000 mUSDC on devnet), so lying on a big market costs more.
+   (min 10, max 1,000 mUSDC on devnet).
 4. **Challenge** — during the challenge window another verified human can post the same bond to contest it.
 5. **Undisputed** (the common, cheap path) — the proposal finalizes; the proposer gets the bond back
    **plus the bounty**.
 6. **Disputed** — registered jurors vote. One human = one juror (World ID nullifier, one PDA per
-   nullifier). Only jurors registered **before** the proposal can vote, so nobody can spin up jurors
-   after seeing a dispute. A juror holding YES or NO tokens of that market in their wallet **cannot vote**,
-   and neither can the two parties.
+   nullifier). Only jurors registered **before trading closed** can vote, so nobody can spin up jurors
+   after seeing a dispute. The two parties cannot vote, and a juror holding YES or NO tokens of that
+   market in their wallet's token accounts is refused (tiny unsolicited amounts are burned in the same
+   transaction, so nobody can block a juror by sending dust).
 7. **Verdict** — once a quorum is reached with a strict majority, the outcome resolves the pm-AMM market.
-   The winner gets its bond back plus half of the loser's; majority jurors split the other half and the
-   bounty. Without a quorum, or on a tie, voting is extended a bounded number of times; after that the
-   dispute is aborted, both bonds are refunded and the market reopens for a new round.
+   Whoever was right gets its bond back, half of the loser's bond **and the bounty**; majority jurors
+   split the other half. Without a quorum, or on a tie, voting is extended a bounded number of times;
+   after that the dispute is aborted: each party gets 80% of its bond back, the other 20% grows the
+   bounty, and the next proposal's bond doubles — stalling is never free.
 
-Lying costs money, telling the truth pays, and the people who decide have nothing riding on the result.
+Lying costs money and telling the truth pays.
+
+### Security budget (honest numbers)
+
+A liar risks one bond. With a cap of 1,000 mUSDC and a probability *p* of being caught, lying pays only
+when the position at stake exceeds `1,000 · p / (1 − p)` — about 9,000 mUSDC at *p* = 0.9. Verdict is
+therefore built for the **long tail of small, subjective markets** that no oracle covers today, not for
+million-dollar markets. Scaling it up is the roadmap: commit–reveal votes (no herding), juror staking
+with slashing, randomly drawn panels, appeals with escalating bonds and larger juries.
 
 ### Why not just UMA / token voting?
 
 Token-weighted voting lets the largest holders decide, and voters can hold positions in the markets they
-judge. Verdict trades capital weight for **one verified human, one vote** and an on-chain conflict check.
+judge. Verdict trades capital weight for **one verified human, one vote** plus an on-chain conflict check.
 That fits the markets that are hardest to resolve automatically — subjective questions ("Was the
 agreement signed?", "Did the product ship as announced?") where no price feed exists.
 
@@ -117,18 +127,20 @@ same for `metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s`.
 
 ## Security notes & known limitations
 
-An internal adversarial review (on-chain, economics, web API) drove v2; every issue below is either fixed
-and covered by a test, or listed as a limitation.
+Two rounds of internal adversarial review (on-chain, economics, web API, judge's view) drove v2 and
+v2.1; every issue below is either fixed and covered by a regression test, or listed as a limitation.
 
-- **Attester**: World ID proofs are verified off-chain by the app server, which co-signs `register_juror`.
-  The attester key can only register jurors (one per nullifier); it cannot move funds or resolve markets.
-  Each registration publishes the verified proof in an on-chain event so it can be audited.
-  Next step: on-chain proof verification.
-- **Conflict-of-interest check is best effort**: it covers the juror's own associated token accounts
-  for the market's YES/NO mints. A juror could still hold a position from another wallet; World ID stops
-  one human from registering several juror wallets, not from trading elsewhere. Next steps: commit–reveal
-  voting and juror staking with slashing.
-- Plain (non commit–reveal) votes; demo-length windows; small quorum on devnet. Devnet only — not audited.
+- **Attester trust**: World ID proofs are verified off-chain by the app server, which co-signs
+  `register_juror`. The attester cannot move funds or resolve markets directly, but whoever holds it
+  could register fake jurors — the main trust assumption today. Each registration publishes the verified
+  proof in an on-chain event so it can be audited. Next step: on-chain proof verification.
+- **Conflict-of-interest check is best effort**: it reads the juror's associated token accounts for the
+  market's YES/NO mints. A position held in another token account or another wallet is not seen; World ID
+  stops one human from registering several juror wallets, not from trading elsewhere.
+- **Small jury, public votes**: quorum 2 on devnet, votes are visible while voting is open (herding), and
+  jurors have nothing at stake. Roadmap: commit–reveal, staking with slashing, random panels, appeals.
+- **Upgradeable program**: the upgrade authority is a single key on devnet (as is pm-AMM's).
+- Demo-length windows; devnet only — not audited.
 
 ## Built with
 
