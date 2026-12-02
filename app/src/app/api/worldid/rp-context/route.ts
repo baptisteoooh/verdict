@@ -1,17 +1,22 @@
 import { signRequest } from "@worldcoin/idkit/signing";
 import { worldRpConfig } from "@/lib/server/env";
+import { clientIp } from "@/lib/server/guard";
+import { takeLocal } from "@/lib/server/ratelimit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const ACTION = process.env.NEXT_PUBLIC_WORLD_ACTION ?? "verdict-juror";
+const ACTION = process.env.NEXT_PUBLIC_WORLD_ACTION?.trim() || "verdict-juror";
 
 /** Signs a short-lived World ID 4.0 RP context for the IDKit request. */
-export async function GET() {
+export async function GET(req: Request) {
+  if (!takeLocal({ name: "rp-context-ip", max: 30, windowMs: 60_000 }, clientIp(req))) {
+    return Response.json({ error: "Too many requests. Try again in a minute." }, { status: 429 });
+  }
   const rp = worldRpConfig();
   if (!rp) {
     return Response.json(
-      { error: "World ID is not configured on this server (WORLD_RP_ID / WORLD_RP_SIGNING_KEY)." },
+      { error: "World ID is not configured on this server." },
       { status: 503 },
     );
   }

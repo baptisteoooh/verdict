@@ -11,7 +11,7 @@ import { useNow } from "@/hooks/useClock";
 import { buildCreateMarket, randomMarketId } from "@/lib/verdict";
 import { buildDepositLiquidity } from "@/lib/pmamm";
 import { MAX_QUESTION_BYTES, MAX_RULES_BYTES, MIN_DURATION_SECS, MUSDC_MINT } from "@/lib/constants";
-import { fmtDate, fmtDuration, fmtUsdc, utf8Len } from "@/lib/format";
+import { fmtBondRule, fmtDate, fmtDuration, utf8Len } from "@/lib/format";
 
 const PRESETS = [
   { id: "demo", label: "6 min (demo)", secs: 6 * 60 },
@@ -208,9 +208,11 @@ export default function CreatePage() {
 
         {config && (
           <div className="callout" style={{ marginBottom: 18 }}>
-            Resolution terms locked in at creation: <strong>{fmtUsdc(config.bondAmount, 0)} mUSDC</strong> bond to propose
-            or challenge, <strong>{fmtDuration(config.livenessSecs)}</strong> challenge window,{" "}
-            <strong>{fmtDuration(config.voteSecs)}</strong> jury vote. Creating costs about{" "}
+            Resolution terms locked in at creation: a bond of <strong>{fmtBondRule(config)}</strong> to propose or
+            challenge (only registered jurors can), <strong>{fmtDuration(config.livenessSecs)}</strong> challenge window,{" "}
+            <strong>{fmtDuration(config.voteSecs)}</strong> jury vote needing <strong>{config.minVotes} votes</strong>{" "}
+            (extended up to {config.maxExtensions} time{config.maxExtensions === 1 ? "" : "s"} if undecided). The 1%
+            pm-AMM creator fee on every trade goes to this market’s resolution bounty. Creating costs about{" "}
             {((config.marketFundingLamports + 10_000_000) / 1e9).toFixed(3)} devnet SOL in rent.
           </div>
         )}

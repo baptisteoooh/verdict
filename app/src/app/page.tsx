@@ -8,7 +8,7 @@ export default function Home() {
         <div>
           <h1 className="display">Prediction markets you can trust.</h1>
           <p className="hero-sub">
-            Disputes are settled by verified humans with no stake in the outcome — not by whoever runs the market.
+            Disputes are settled by a jury of verified humans — not by whoever runs the market.
           </p>
           <div className="hero-actions">
             <Link href="/create" className="btn btn-brass btn-lg">
@@ -26,7 +26,7 @@ export default function Home() {
           </li>
           <li>
             <strong>Propose the outcome</strong>
-            <span>Anyone can call it, backed by a bond in mUSDC.</span>
+            <span>Any registered juror can call it, backed by a bond that scales with the pool.</span>
           </li>
           <li>
             <strong>Challenge, or let it stand</strong>
@@ -35,8 +35,9 @@ export default function Home() {
           <li>
             <strong>A jury decides disputes</strong>
             <span>
-              World ID–verified humans vote. Anyone holding YES or NO in that market is barred on-chain. The majority
-              side wins the bonds.
+              World ID–verified humans vote, once a quorum is reached. A juror whose own wallet holds YES or NO in that
+              market is barred on-chain (a best-effort check, not proof of no stake). The majority side wins the bonds;
+              majority jurors share half the losing bond plus the bounty.
             </span>
           </li>
         </ol>

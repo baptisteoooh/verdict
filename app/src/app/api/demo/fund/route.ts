@@ -1,6 +1,8 @@
 import { LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { funderKeypair, serverConnection } from "@/lib/server/env";
+import { funderKeypair, redact, serverConnection } from "@/lib/server/env";
+import { clientIp, guardPost, readJson } from "@/lib/server/guard";
+import { take, takeAll, type Limit } from "@/lib/server/ratelimit";
 import { confirmByPolling } from "@/lib/tx";
 import { MUSDC_MINT } from "@/lib/constants";
 
@@ -9,32 +11,27 @@ export const dynamic = "force-dynamic";
 
 const FAUCET_URL = "https://pm-amm-devnet.vercel.app/api/faucet";
 
-/** Hard cap: the only amount this route ever sends. */
-const SOL_GRANT = 0.05 * LAMPORTS_PER_SOL;
-/** Only wallets below this get SOL (creating a market costs ~0.04 SOL in rent). */
-const SOL_THRESHOLD = 0.045 * LAMPORTS_PER_SOL;
+/**
+ * The only two amounts this route ever sends. Creating a market costs ~0.045 SOL in rent, so the
+ * creator persona gets a larger grant; every other persona only pays small PDA rents and fees.
+ */
+const TIERS = {
+  creator: { grant: 0.08 * LAMPORTS_PER_SOL, threshold: 0.06 * LAMPORTS_PER_SOL },
+  default: { grant: 0.02 * LAMPORTS_PER_SOL, threshold: 0.015 * LAMPORTS_PER_SOL },
+} as const;
 /** Only wallets below this get a faucet request (the faucet gives 1,000). */
 const MUSDC_THRESHOLD = BigInt(100_000_000); // 100 mUSDC (6 dp)
 /** Keep this much in the funder so it can always pay fees. */
 const FUNDER_RESERVE = 0.1 * LAMPORTS_PER_SOL;
 
-// In-memory limits (per server instance; good enough for a devnet demo).
-const PER_IP = { max: 15, windowMs: 10 * 60_000 };
-const GLOBAL_SOL = { max: 30, windowMs: 60 * 60_000 }; // ≤ 1.5 SOL per hour
-const PER_WALLET_COOLDOWN_MS = 45_000;
-
-const ipHits = new Map<string, number[]>();
-const solGrants: number[] = [];
-const walletLast = new Map<string, number>();
-
-function within(times: number[], windowMs: number, now: number): number[] {
-  return times.filter((t) => now - t < windowMs);
-}
-
-function clientIp(req: Request): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  return (fwd?.split(",")[0] ?? req.headers.get("x-real-ip") ?? "local").trim();
-}
+// Shared across instances when Upstash/Vercel KV is configured, per instance otherwise.
+const PER_IP: Limit = { name: "fund-ip", max: 15, windowMs: 10 * 60_000 };
+const PER_WALLET_COOLDOWN: Limit = { name: "fund-wallet-cd", max: 1, windowMs: 45_000 };
+const GLOBAL_SOL_HOUR: Limit = { name: "fund-sol-hour", max: 50, windowMs: 60 * 60_000 }; // ≤ 1 SOL / hour
+const GLOBAL_SOL_DAY: Limit = { name: "fund-sol-day", max: 150, windowMs: 24 * 60 * 60_000 }; // ≤ 3 SOL / day
+const GLOBAL_CREATOR_HOUR: Limit = { name: "fund-creator-hour", max: 10, windowMs: 60 * 60_000 }; // ≤ 0.8 SOL / hour
+/** Lifetime SOL grants per wallet (30-day window ≈ the life of a demo persona). */
+const WALLET_SOL_LIFETIME: Limit = { name: "fund-sol-wallet", max: 4, windowMs: 30 * 24 * 60 * 60_000 };
 
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
 
@@ -44,17 +41,24 @@ interface FundResponse {
 }
 
 /**
- * Tops up a demo wallet on devnet: 0.05 SOL if it holds < 0.045 SOL, and a
+ * Tops up a demo wallet on devnet: 0.02 SOL if it holds < 0.015 SOL (0.08 / 0.06 for the
+ * `tier: "creator"` persona), and a
  * 1,000 mUSDC faucet request if it holds < 100 mUSDC.
  */
 export async function POST(req: Request) {
-  const funder = funderKeypair();
-  if (!funder) return fail("Demo funding is not configured on this server (FUNDER_SECRET_KEY).", 503);
+  const blocked = guardPost(req);
+  if (blocked) return blocked;
 
+  const funder = funderKeypair();
+  if (!funder) return fail("Demo funding is not configured on this server.", 503);
+
+  const body = await readJson<{ wallet?: unknown; tier?: unknown }>(req);
+  const tierName = body?.tier === "creator" ? "creator" : "default";
+  const { grant: SOL_GRANT, threshold: SOL_THRESHOLD } = TIERS[tierName];
   let wallet: PublicKey;
   try {
-    const body = (await req.json()) as { wallet?: string };
-    wallet = new PublicKey(body.wallet ?? "");
+    if (typeof body?.wallet !== "string" || body.wallet.length > 64) throw new Error("bad wallet");
+    wallet = new PublicKey(body.wallet);
   } catch {
     return fail("Send a valid wallet address.");
   }
@@ -62,19 +66,12 @@ export async function POST(req: Request) {
   if (!PublicKey.isOnCurve(wallet.toBytes()) || wallet.equals(funder.publicKey)) {
     return fail("This address can't be funded.");
   }
-
-  const now = Date.now();
-  const ip = clientIp(req);
-  const hits = within(ipHits.get(ip) ?? [], PER_IP.windowMs, now);
-  if (hits.length >= PER_IP.max) return fail("Too many funding requests from your network. Try again in a few minutes.", 429);
   const key = wallet.toBase58();
-  const last = walletLast.get(key) ?? 0;
-  if (now - last < PER_WALLET_COOLDOWN_MS) {
-    return fail("This wallet was just funded. Give devnet a few seconds.", 429);
-  }
-  hits.push(now);
-  ipHits.set(ip, hits);
-  walletLast.set(key, now);
+
+  const ipTicket = await take(PER_IP, clientIp(req));
+  if (!ipTicket.ok) return fail("Too many funding requests from your network. Try again in a few minutes.", 429);
+  const cooldown = await take(PER_WALLET_COOLDOWN, key);
+  if (!cooldown.ok) return fail("This wallet was just funded. Give devnet a few seconds.", 429);
 
   const connection = serverConnection();
   const ata = getAssociatedTokenAddressSync(MUSDC_MINT, wallet);
@@ -87,7 +84,9 @@ export async function POST(req: Request) {
     ]);
     lamports = bal;
     if (ataInfo) musdc = BigInt(ataInfo.value.amount);
-  } catch {
+  } catch (e) {
+    console.error("demo fund: balance check failed:", redact(e));
+    await cooldown.release();
     return fail("Devnet RPC is unreachable right now.", 502);
   }
 
@@ -97,30 +96,41 @@ export async function POST(req: Request) {
   if (lamports >= SOL_THRESHOLD) {
     out.sol.note = "Already has enough SOL.";
   } else {
-    const recent = within(solGrants, GLOBAL_SOL.windowMs, now);
-    solGrants.splice(0, solGrants.length, ...recent);
-    if (recent.length >= GLOBAL_SOL.max) {
-      out.sol.note = "The demo faucet hit its hourly limit. Try again later or use faucet.solana.com.";
+    // Reserve the grant first (atomic per counter), then check the funder; release on any failure.
+    const slot = await takeAll([
+      [GLOBAL_SOL_HOUR, "all"],
+      [GLOBAL_SOL_DAY, "all"],
+      [WALLET_SOL_LIFETIME, key],
+      ...(tierName === "creator" ? ([[GLOBAL_CREATOR_HOUR, "all"]] as [Limit, string][]) : []),
+    ]);
+    if (!slot.ok) {
+      out.sol.note =
+        slot.failed === WALLET_SOL_LIFETIME
+          ? "This demo wallet already received its share of devnet SOL. Use faucet.solana.com."
+          : "The demo faucet hit its limit. Try again later or use faucet.solana.com.";
     } else {
+      let sent = false;
       try {
         const funderBal = await connection.getBalance(funder.publicKey, "confirmed");
         if (funderBal < SOL_GRANT + FUNDER_RESERVE) {
           out.sol.note = "The demo faucet is empty. Use faucet.solana.com.";
         } else {
-          solGrants.push(now);
           const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
           const tx = new Transaction({ feePayer: funder.publicKey, blockhash, lastValidBlockHeight }).add(
             SystemProgram.transfer({ fromPubkey: funder.publicKey, toPubkey: wallet, lamports: SOL_GRANT }),
           );
           tx.sign(funder);
           const signature = await connection.sendRawTransaction(tx.serialize(), { preflightCommitment: "confirmed" });
+          // From here the SOL may land even if confirmation times out: keep the reservation.
+          sent = true;
           await confirmByPolling(connection, signature, lastValidBlockHeight, 45_000);
           out.sol = { sent: true, signature };
         }
       } catch (e) {
-        console.error("demo fund: SOL transfer failed", e instanceof Error ? e.message : e);
+        console.error("demo fund: SOL transfer failed:", redact(e));
         out.sol.note = "The SOL transfer failed. Try again in a moment.";
       }
+      if (!sent) await slot.release();
     }
   }
 
@@ -135,7 +145,9 @@ export async function POST(req: Request) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ wallet: key }),
         cache: "no-store",
+        signal: AbortSignal.timeout(15_000),
       });
+      await res.body?.cancel().catch(() => {});
       out.musdc.ok = res.ok;
       if (!res.ok) {
         out.musdc.note =

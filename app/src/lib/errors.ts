@@ -19,7 +19,26 @@ const VERDICT_FRIENDLY: Record<string, string> = {
   NotInMajority: "This vote didn't side with the final outcome, so there's no reward to claim.",
   AlreadyClaimed: "You've already claimed this reward.",
   BadAttester: "The server's attester key doesn't match the on-chain config.",
+  RegisteredTooLate:
+    "You registered as a juror after this outcome was proposed, so you can't vote on this dispute. You can judge disputes on later proposals.",
+  NoDecision:
+    "The jury reached no decision (no quorum or a tie) and every extension is used up. Abort the dispute to refund both bonds and reopen the market.",
+  CannotAbortYet:
+    "This dispute can't be aborted yet: the vote is still open, it can still be extended, or the jury already decided.",
+  ProofTooLong: "The World ID proof is too large to publish on-chain (512 bytes max).",
+  NotUpgradeAuthority: "Only the program's upgrade authority can initialize the config.",
+  InvalidParams: "A parameter is out of bounds.",
+  MathOverflow: "An amount overflowed. Try a smaller amount.",
+  BadJurorTokenAccount: "A juror token account doesn't match the expected address. Refresh and try again.",
+  BadPmAmmAccount: "A pm-AMM account doesn't match its expected address. Refresh and try again.",
+  Unauthorized: "Only the config admin can do this.",
+  InvalidQuestion: "The question must be 1 to 64 bytes.",
+  RulesTooLong: "The rules are too long (280 bytes max).",
 };
+
+/** Message for a missing juror account: only registered jurors can propose or challenge. */
+const NOT_A_JUROR =
+  "Only registered jurors (verified humans) can propose or challenge. Verify with World ID in the jury room first.";
 
 const ANCHOR_FRAMEWORK: Record<number, string> = {
   2006: "A seeds constraint failed — an account didn't match its expected address.",
@@ -68,6 +87,7 @@ export function describeError(err: unknown): string {
       if (e) return VERDICT_FRIENDLY[e.name] ?? e.msg;
     }
     const acct = all.match(/caused by account: (\w+)/)?.[1];
+    if (code === 3012 && acct && /juror$/i.test(acct)) return NOT_A_JUROR;
     if (code === 3012 && acct && /collateral|_token$/.test(acct)) {
       return "You have no mUSDC account yet. Use “Get test mUSDC” in the header.";
     }

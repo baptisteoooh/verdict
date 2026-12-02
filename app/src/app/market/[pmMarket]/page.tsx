@@ -7,7 +7,8 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { useBalances, useMarket } from "@/hooks/useVerdict";
 import { useNow } from "@/hooks/useClock";
 import { phaseOf } from "@/lib/phase";
-import { fmtAmount, fmtCents, fmtDate, fmtUsdc, shortAddr } from "@/lib/format";
+import { fmtAmount, fmtBondRule, fmtCents, fmtDate, fmtUsdc, shortAddr } from "@/lib/format";
+import { computeBond, totalVotes } from "@/lib/verdict";
 import { explorerAccount } from "@/lib/constants";
 import { whoIs } from "@/lib/demo/personas";
 import { describeError } from "@/lib/errors";
@@ -15,6 +16,7 @@ import { Skeleton, StatusBadge } from "@/components/ui";
 import { Timeline } from "@/components/market/Timeline";
 import { TradePanel } from "@/components/market/TradePanel";
 import { ResolutionPanel } from "@/components/market/ResolutionPanel";
+import { BountyPanel } from "@/components/market/BountyPanel";
 
 function parseKey(v: unknown): PublicKey | null {
   try {
@@ -33,6 +35,8 @@ export default function MarketPage() {
   const { publicKey } = useWallet();
   const meta = data?.meta ?? null;
   const pm = data?.pm ?? null;
+  const vault = data?.vault ?? null;
+  const fees = data?.fees ?? null;
   const mints = useMemo(() => (meta ? [meta.yesMint, meta.noMint] : []), [meta]);
   const { data: balances } = useBalances(publicKey, mints, 8000);
   const now = useNow();
@@ -53,6 +57,7 @@ export default function MarketPage() {
   const yesBal = Number(balances?.tokens[meta.yesMint.toBase58()] ?? BigInt(0)) / 1e6;
   const noBal = Number(balances?.tokens[meta.noMint.toBase58()] ?? BigInt(0)) / 1e6;
   const priced = pm && (pm.hasLiquidity || pm.resolved);
+  const bond = meta.status === "open" ? (vault ? computeBond(meta, vault) : null) : meta.bondAmount;
 
   return (
     <div className="wrap">
@@ -82,8 +87,26 @@ export default function MarketPage() {
             <dl className="kv" style={{ marginTop: 18 }}>
               <dt>Trading closes</dt>
               <dd>{fmtDate(meta.endTs)}</dd>
-              <dt>Bond to propose or challenge</dt>
-              <dd className="num">{fmtUsdc(meta.bondAmount, 0)} mUSDC</dd>
+              <dt>{meta.status === "open" ? "Bond to propose (now)" : "Bond posted per side"}</dt>
+              <dd className="num">
+                {bond ? `${fmtUsdc(bond)} mUSDC` : "…"}
+                <div className="small faint">{fmtBondRule(meta)}</div>
+              </dd>
+              <dt>Dispute round</dt>
+              <dd className="num">
+                {meta.round + 1}
+                {meta.status === "disputed" && (
+                  <span className="faint">
+                    {" "}
+                    · {totalVotes(meta)}/{meta.minVotes} votes for quorum · {meta.extensions}/{meta.maxExtensions}{" "}
+                    extensions
+                  </span>
+                )}
+              </dd>
+              <dt>Jury quorum</dt>
+              <dd className="num">
+                {meta.minVotes} votes, up to {meta.maxExtensions} extension{meta.maxExtensions === 1 ? "" : "s"}
+              </dd>
               <dt>Challenge window</dt>
               <dd className="num">{Math.round(meta.livenessSecs / 60)} min</dd>
               <dt>Jury vote</dt>
@@ -102,11 +125,12 @@ export default function MarketPage() {
               </dd>
             </dl>
           </section>
-          <ResolutionPanel meta={meta} pm={pm} balances={balances} />
+          <ResolutionPanel meta={meta} pm={pm} balances={balances} vault={vault} fees={fees} />
         </div>
 
         <div>
           {pm && <TradePanel meta={meta} pm={pm} balances={balances} trading={phase === "trading" && !pm.resolved} />}
+          <BountyPanel meta={meta} fees={fees} balances={balances} />
           {publicKey && (
             <section className="panel">
               <h2 className="panel-title">Your position</h2>
@@ -114,7 +138,7 @@ export default function MarketPage() {
                 <p className="muted small" style={{ margin: 0 }}>
                   {meta.proposer.equals(publicKey) || meta.challenger.equals(publicKey)
                     ? "You hold no YES or NO tokens here."
-                    : "You hold no YES or NO tokens here — which also means you can sit on this market’s jury."}
+                    : "You hold no YES or NO tokens here, so the on-chain conflict check (which only looks at your own YES/NO token accounts) won’t bar you from this market’s jury."}
                 </p>
               ) : (
                 <dl className="kv">

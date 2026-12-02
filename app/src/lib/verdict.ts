@@ -9,6 +9,8 @@ import {
   type TransactionInstruction,
 } from "@solana/web3.js";
 import {
+  ASSOCIATED_TOKEN_PROGRAM_ID,
+  AccountLayout,
   TOKEN_PROGRAM_ID,
   createAssociatedTokenAccountIdempotentInstruction,
   getAssociatedTokenAddressSync,
@@ -60,9 +62,14 @@ export interface ConfigView {
   admin: PublicKey;
   attester: PublicKey;
   collateralMint: PublicKey;
-  bondAmount: BN;
+  /** Bond = clamp(pool * bondBps / 10_000, minBond, maxBond), raw 6dp. */
+  minBond: BN;
+  maxBond: BN;
+  bondBps: number;
   livenessSecs: number;
   voteSecs: number;
+  minVotes: number;
+  maxExtensions: number;
   marketFundingLamports: number;
   marketCount: number;
   jurorCount: number;
@@ -75,13 +82,20 @@ export interface MetaView {
   creator: PublicKey;
   yesMint: PublicKey;
   noMint: PublicKey;
+  pmVault: PublicKey;
   endTs: number;
   question: string;
   rules: string;
   status: StatusName;
-  bondAmount: BN;
+  minBond: BN;
+  maxBond: BN;
+  bondBps: number;
   livenessSecs: number;
   voteSecs: number;
+  minVotes: number;
+  maxExtensions: number;
+  /** Bond of the current proposal (0 while open). */
+  bondAmount: BN;
   proposer: PublicKey;
   proposedOutcome: Side;
   proposalTs: number;
@@ -89,9 +103,14 @@ export interface MetaView {
   disputeEndTs: number;
   votesYes: number;
   votesNo: number;
+  /** Dispute round: incremented each time a dispute is aborted. */
+  round: number;
+  extensions: number;
   finalOutcome: Side;
   resolvedTs: number;
   disputed: boolean;
+  /** Resolution bounty in escrow (top-ups, plus swept pm-AMM creator fees once resolved). */
+  bounty: BN;
   jurorPool: BN;
   majorityVotes: number;
 }
@@ -100,6 +119,7 @@ export interface VoteView {
   address: PublicKey;
   marketMeta: PublicKey;
   juror: PublicKey;
+  round: number;
   outcome: Side;
   claimed: boolean;
 }
@@ -119,13 +139,19 @@ function toMeta(address: PublicKey, a: any): MetaView {
     creator: a.creator,
     yesMint: a.yesMint,
     noMint: a.noMint,
+    pmVault: a.pmVault,
     endTs: num(a.endTs),
     question: a.question,
     rules: a.rules,
     status: enumKey<StatusName>(a.status),
-    bondAmount: a.bondAmount,
+    minBond: a.minBond,
+    maxBond: a.maxBond,
+    bondBps: a.bondBps,
     livenessSecs: num(a.livenessSecs),
     voteSecs: num(a.voteSecs),
+    minVotes: a.minVotes,
+    maxExtensions: a.maxExtensions,
+    bondAmount: a.bondAmount,
     proposer: a.proposer,
     proposedOutcome: enumKey<Side>(a.proposedOutcome),
     proposalTs: num(a.proposalTs),
@@ -133,9 +159,12 @@ function toMeta(address: PublicKey, a: any): MetaView {
     disputeEndTs: num(a.disputeEndTs),
     votesYes: a.votesYes,
     votesNo: a.votesNo,
+    round: a.round,
+    extensions: a.extensions,
     finalOutcome: enumKey<Side>(a.finalOutcome),
     resolvedTs: num(a.resolvedTs),
     disputed: a.disputed,
+    bounty: a.bounty,
     jurorPool: a.jurorPool,
     majorityVotes: a.majorityVotes,
   };
@@ -150,9 +179,13 @@ export async function fetchConfig(connection: Connection): Promise<ConfigView | 
     admin: c.admin,
     attester: c.attester,
     collateralMint: c.collateralMint,
-    bondAmount: c.bondAmount,
+    minBond: c.minBond,
+    maxBond: c.maxBond,
+    bondBps: c.bondBps,
     livenessSecs: num(c.livenessSecs),
     voteSecs: num(c.voteSecs),
+    minVotes: c.minVotes,
+    maxExtensions: c.maxExtensions,
     marketFundingLamports: num(c.marketFundingLamports),
     marketCount: num(c.marketCount),
     jurorCount: num(c.jurorCount),
@@ -173,30 +206,40 @@ export async function fetchMetaByPmMarket(
   return a ? toMeta(address, a) : null;
 }
 
+/** mUSDC held in a market's pm-AMM vault (sizes the bond). */
+export async function fetchVaultBalance(connection: Connection, pmVault: PublicKey): Promise<BN> {
+  const info = await connection.getAccountInfo(pmVault);
+  if (!info || info.data.length < AccountLayout.span) return new BN(0);
+  return new BN(AccountLayout.decode(info.data).amount.toString());
+}
+
 export async function fetchJuror(connection: Connection, wallet: PublicKey): Promise<JurorView | null> {
   const j = await verdictProgram(connection).account.juror.fetchNullable(jurorPda(wallet));
   if (!j) return null;
   return { wallet: j.wallet, registeredTs: num(j.registeredTs), votesCast: j.votesCast };
 }
 
+/** The wallet's vote in one round of a market's dispute. */
 export async function fetchVote(
   connection: Connection,
   marketMeta: PublicKey,
+  round: number,
   wallet: PublicKey,
 ): Promise<VoteView | null> {
-  const address = votePda(marketMeta, wallet);
+  const address = votePda(marketMeta, round, wallet);
   const v = await verdictProgram(connection).account.vote.fetchNullable(address);
   if (!v) return null;
   return {
     address,
     marketMeta: v.marketMeta,
     juror: v.juror,
+    round: v.round,
     outcome: enumKey<Side>(v.outcome),
     claimed: v.claimed,
   };
 }
 
-/** All votes cast by a wallet (Vote layout: disc 8 | market_meta 32 | juror 32 ...). */
+/** All votes cast by a wallet, every round (Vote layout: disc 8 | market_meta 32 | juror 32 | round 1 ...). */
 export async function fetchVotesByJuror(connection: Connection, wallet: PublicKey): Promise<VoteView[]> {
   const all = await verdictProgram(connection).account.vote.all([
     { memcmp: { offset: 8 + 32, bytes: wallet.toBase58() } },
@@ -205,6 +248,7 @@ export async function fetchVotesByJuror(connection: Connection, wallet: PublicKe
     address: x.publicKey,
     marketMeta: x.account.marketMeta,
     juror: x.account.juror,
+    round: x.account.round,
     outcome: enumKey<Side>(x.account.outcome),
     claimed: x.account.claimed,
   }));
@@ -212,23 +256,50 @@ export async function fetchVotesByJuror(connection: Connection, wallet: PublicKe
 
 // ----------------------------------------------------------- resolution logic
 
-/** Which side the jury currently favors; null on a tie. */
+/** Same formula as the program: clamp(vault * bondBps / 10_000, minBond, maxBond). */
+export function computeBond(rules: { minBond: BN; maxBond: BN; bondBps: number }, vaultBalance: BN): BN {
+  const scaled = vaultBalance.muln(rules.bondBps).divn(10_000);
+  if (scaled.lt(rules.minBond)) return rules.minBond;
+  if (scaled.gt(rules.maxBond)) return rules.maxBond;
+  return scaled;
+}
+
+/** Which side the jury currently leads with; null on a tie. */
 export function majoritySide(meta: MetaView): Side | null {
   if (meta.votesYes === meta.votesNo) return null;
   return meta.votesYes > meta.votesNo ? "yes" : "no";
 }
 
+export const totalVotes = (meta: MetaView) => meta.votesYes + meta.votesNo;
+export const quorumMet = (meta: MetaView) => totalVotes(meta) >= meta.minVotes;
+
+/** Mirrors the program: a dispute is decided once quorum is met with a strict majority. */
+export function decision(meta: MetaView): Side | null {
+  return quorumMet(meta) ? majoritySide(meta) : null;
+}
+
+/** An undecided vote is extended by finalize while extensions remain; after that it can only be aborted. */
+export function undecidedAction(meta: MetaView): "extend" | "abort" {
+  return meta.extensions < meta.maxExtensions ? "extend" : "abort";
+}
+
 /**
- * The party whose bond is returned on finalize: the proposer when undisputed,
- * otherwise whoever sided with the jury majority. On a tie finalize only
- * extends voting, so any valid token account works (we pass the proposer's).
+ * The party paid on finalize: the proposer when undisputed, otherwise whoever
+ * the jury sided with. Without a decision finalize only extends voting, so any
+ * mUSDC account works (we pass the proposer's).
  */
 export function finalizeWinner(meta: MetaView): PublicKey {
   if (meta.status === "disputed") {
-    const side = majoritySide(meta);
+    const side = decision(meta);
     if (side && side !== meta.proposedOutcome) return meta.challenger;
   }
   return meta.proposer;
+}
+
+/** Disputed payout split: the winner gets bond + bond/2, majority jurors share the rest plus the bounty. */
+export function disputePayout(bond: BN, bounty: BN): { winner: BN; jurors: BN } {
+  const half = bond.divn(2);
+  return { winner: bond.add(half), jurors: bond.sub(half).add(bounty) };
 }
 
 /** Amount a majority juror can claim from a resolved dispute. */
@@ -238,6 +309,8 @@ export function jurorShare(meta: MetaView): BN {
 }
 
 // ------------------------------------------------------------ instructions
+
+const usdcAta = (owner: PublicKey) => getAssociatedTokenAddressSync(MUSDC_MINT, owner, true);
 
 export function randomMarketId(): BN {
   // pm-AMM ids are global; 53 random bits keep collisions negligible and stay JS-safe.
@@ -265,12 +338,14 @@ export async function buildCreateMarket(
   const yesMint = yesMintPda(pmMarket);
   const noMint = noMintPda(pmMarket);
   const meta = marketMetaPda(pmMarket);
+  const authority = authorityPda(pmMarket);
   const ix = await program.methods
     .createMarket(args.marketId, new BN(args.endTs), args.question, args.rules, args.initialPriceBps)
     .accountsStrict({
       creator: args.creator,
       config: configPda(),
-      authority: authorityPda(),
+      authority,
+      feeAccount: usdcAta(authority),
       marketMeta: meta,
       escrow: escrowPda(meta),
       collateralMint: MUSDC_MINT,
@@ -283,6 +358,7 @@ export async function buildCreateMarket(
       tokenMetadataProgram: TOKEN_METADATA_PROGRAM_ID,
       pmAmmProgram: PM_AMM_PROGRAM_ID,
       tokenProgram: TOKEN_PROGRAM_ID,
+      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
       systemProgram: SystemProgram.programId,
       rent: SYSVAR_RENT_PUBKEY,
     })
@@ -293,19 +369,41 @@ export async function buildCreateMarket(
   };
 }
 
+/** Add mUSDC to the market's resolution bounty (anyone can, until it resolves). */
+export async function buildFundBounty(
+  connection: Connection,
+  meta: MetaView,
+  funder: PublicKey,
+  amountRaw: BN,
+): Promise<TransactionInstruction[]> {
+  const ix = await verdictProgram(connection)
+    .methods.fundBounty(amountRaw)
+    .accountsStrict({
+      funder,
+      marketMeta: meta.address,
+      escrow: escrowPda(meta.address),
+      funderToken: usdcAta(funder),
+      tokenProgram: TOKEN_PROGRAM_ID,
+    })
+    .instruction();
+  return [ix];
+}
+
 export async function buildPropose(
   connection: Connection,
   meta: MetaView,
   proposer: PublicKey,
   side: Side,
 ): Promise<TransactionInstruction[]> {
-  const token = getAssociatedTokenAddressSync(MUSDC_MINT, proposer);
+  const token = usdcAta(proposer);
   const ix = await verdictProgram(connection)
     .methods.propose(outcomeArg(side))
     .accountsStrict({
       proposer,
+      proposerJuror: jurorPda(proposer),
       marketMeta: meta.address,
       escrow: escrowPda(meta.address),
+      pmVault: meta.pmVault,
       proposerToken: token,
       tokenProgram: TOKEN_PROGRAM_ID,
     })
@@ -318,11 +416,12 @@ export async function buildChallenge(
   meta: MetaView,
   challenger: PublicKey,
 ): Promise<TransactionInstruction[]> {
-  const token = getAssociatedTokenAddressSync(MUSDC_MINT, challenger);
+  const token = usdcAta(challenger);
   const ix = await verdictProgram(connection)
     .methods.challenge()
     .accountsStrict({
       challenger,
+      challengerJuror: jurorPda(challenger),
       marketMeta: meta.address,
       escrow: escrowPda(meta.address),
       challengerToken: token,
@@ -338,16 +437,17 @@ export async function buildFinalize(
   cranker: PublicKey,
 ): Promise<TransactionInstruction[]> {
   const winner = finalizeWinner(meta);
-  const winnerToken = getAssociatedTokenAddressSync(MUSDC_MINT, winner);
+  const winnerToken = usdcAta(winner);
+  const authority = authorityPda(meta.pmMarket);
   const ix = await verdictProgram(connection)
     .methods.finalize()
     .accountsStrict({
       cranker,
-      config: configPda(),
       marketMeta: meta.address,
       escrow: escrowPda(meta.address),
       winnerToken,
-      authority: authorityPda(),
+      authority,
+      feeAccount: usdcAta(authority),
       pmMarket: meta.pmMarket,
       pmAmmProgram: PM_AMM_PROGRAM_ID,
       tokenProgram: TOKEN_PROGRAM_ID,
@@ -357,6 +457,32 @@ export async function buildFinalize(
     ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 }),
     // The winner's mUSDC account normally exists (they posted a bond from it), but be safe.
     createAssociatedTokenAccountIdempotentInstruction(cranker, winnerToken, winner, MUSDC_MINT),
+    ix,
+  ];
+}
+
+/** Refund both bonds of a dispute that never reached a decision and reopen the market. */
+export async function buildAbortDispute(
+  connection: Connection,
+  meta: MetaView,
+  cranker: PublicKey,
+): Promise<TransactionInstruction[]> {
+  const proposerToken = usdcAta(meta.proposer);
+  const challengerToken = usdcAta(meta.challenger);
+  const ix = await verdictProgram(connection)
+    .methods.abortDispute()
+    .accountsStrict({
+      cranker,
+      marketMeta: meta.address,
+      escrow: escrowPda(meta.address),
+      proposerToken,
+      challengerToken,
+      tokenProgram: TOKEN_PROGRAM_ID,
+    })
+    .instruction();
+  return [
+    createAssociatedTokenAccountIdempotentInstruction(cranker, proposerToken, meta.proposer, MUSDC_MINT),
+    createAssociatedTokenAccountIdempotentInstruction(cranker, challengerToken, meta.challenger, MUSDC_MINT),
     ix,
   ];
 }
@@ -373,7 +499,7 @@ export async function buildVote(
       voter,
       juror: jurorPda(voter),
       marketMeta: meta.address,
-      vote: votePda(meta.address, voter),
+      vote: votePda(meta.address, meta.round, voter),
       voterYesAta: getAssociatedTokenAddressSync(meta.yesMint, voter),
       voterNoAta: getAssociatedTokenAddressSync(meta.noMint, voter),
       systemProgram: SystemProgram.programId,
@@ -387,13 +513,13 @@ export async function buildClaimJurorReward(
   meta: MetaView,
   voter: PublicKey,
 ): Promise<TransactionInstruction[]> {
-  const voterToken = getAssociatedTokenAddressSync(MUSDC_MINT, voter);
+  const voterToken = usdcAta(voter);
   const ix = await verdictProgram(connection)
     .methods.claimJurorReward()
     .accountsStrict({
       voter,
       marketMeta: meta.address,
-      vote: votePda(meta.address, voter),
+      vote: votePda(meta.address, meta.round, voter),
       escrow: escrowPda(meta.address),
       voterToken,
       tokenProgram: TOKEN_PROGRAM_ID,
@@ -402,15 +528,22 @@ export async function buildClaimJurorReward(
   return [createAssociatedTokenAccountIdempotentInstruction(voter, voterToken, voter, MUSDC_MINT), ix];
 }
 
+/** Max bytes of World ID proof the program publishes at registration. */
+export const MAX_PROOF_BYTES = 512;
+
 export async function buildRegisterJuror(
   connection: Connection,
   wallet: PublicKey,
   attester: PublicKey,
   nullifierHash: Uint8Array,
   nullifierAccount: PublicKey,
+  proof: Uint8Array = new Uint8Array(0),
 ): Promise<TransactionInstruction> {
+  if (proof.length > MAX_PROOF_BYTES) {
+    throw new Error(`The proof is ${proof.length} bytes; the limit is ${MAX_PROOF_BYTES}.`);
+  }
   return verdictProgram(connection)
-    .methods.registerJuror(Array.from(nullifierHash))
+    .methods.registerJuror(Array.from(nullifierHash), Buffer.from(proof))
     .accountsStrict({
       wallet,
       attester,

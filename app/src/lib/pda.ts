@@ -12,7 +12,9 @@ const pda = (seeds: (Buffer | Uint8Array)[], program: PublicKey) =>
 
 // ---- Verdict
 export const configPda = () => pda([enc("config")], VERDICT_PROGRAM_ID);
-export const authorityPda = () => pda([enc("authority")], VERDICT_PROGRAM_ID);
+/** Per-market pm-AMM authority (also receives that market's pm-AMM creator fees). */
+export const authorityPda = (pmMarket: PublicKey) =>
+  pda([enc("authority"), pmMarket.toBuffer()], VERDICT_PROGRAM_ID);
 export const marketMetaPda = (pmMarket: PublicKey) =>
   pda([enc("meta"), pmMarket.toBuffer()], VERDICT_PROGRAM_ID);
 export const escrowPda = (marketMeta: PublicKey) =>
@@ -21,8 +23,9 @@ export const nullifierPda = (nullifierHash: Uint8Array) =>
   pda([enc("nullifier"), Buffer.from(nullifierHash)], VERDICT_PROGRAM_ID);
 export const jurorPda = (wallet: PublicKey) =>
   pda([enc("juror"), wallet.toBuffer()], VERDICT_PROGRAM_ID);
-export const votePda = (marketMeta: PublicKey, wallet: PublicKey) =>
-  pda([enc("vote"), marketMeta.toBuffer(), wallet.toBuffer()], VERDICT_PROGRAM_ID);
+/** Votes are scoped to a dispute round (a round ends when a dispute is aborted). */
+export const votePda = (marketMeta: PublicKey, round: number, wallet: PublicKey) =>
+  pda([enc("vote"), marketMeta.toBuffer(), Buffer.from([round]), wallet.toBuffer()], VERDICT_PROGRAM_ID);
 
 // ---- pm-AMM
 export const pmMarketPda = (marketId: BN) =>

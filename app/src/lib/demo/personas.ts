@@ -3,7 +3,9 @@ import { Keypair, PublicKey } from "@solana/web3.js";
 /**
  * Demo personas: in-browser devnet keypairs so anyone can play every role of
  * the Verdict story (create, trade, propose, challenge, judge) without
- * installing a wallet. Keys live in this browser's localStorage only.
+ * installing a wallet. Keys live in this browser's localStorage only. Each
+ * persona is registered as a juror on first use (demo mode: World ID
+ * verification simulated).
  */
 export interface Persona {
   id: string;
@@ -17,7 +19,7 @@ export const PERSONAS: readonly Persona[] = [
   { id: "carol", name: "Carol", role: "challenger" },
   { id: "juror1", name: "Juror 1", role: "juror" },
   { id: "juror2", name: "Juror 2", role: "juror" },
-  { id: "juror3", name: "Juror 3", role: "juror" },
+  { id: "juror3", name: "Juror 3", role: "juror who also trades" },
 ];
 
 const KEYS_STORAGE = "verdict:demo:keys:v1";

@@ -2,16 +2,22 @@
 import Link from "next/link";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useCallback } from "react";
+import BN from "bn.js";
 import { PublicKey } from "@solana/web3.js";
 import {
+  buildAbortDispute,
   buildChallenge,
   buildClaimJurorReward,
   buildFinalize,
   buildPropose,
+  computeBond,
+  decision,
+  disputePayout,
   fetchVote,
   finalizeWinner,
   jurorShare,
   majoritySide,
+  totalVotes,
   type MetaView,
   type Side,
 } from "@/lib/verdict";
@@ -19,25 +25,58 @@ import { buildClaimWinnings, type PmMarketView } from "@/lib/pmamm";
 import { useTx } from "@/components/TxProvider";
 import { useNow } from "@/hooks/useClock";
 import { usePoll } from "@/hooks/usePoll";
-import type { Balances } from "@/hooks/useVerdict";
+import { useJuror, type Balances } from "@/hooks/useVerdict";
 import { phaseOf, sideLabel } from "@/lib/phase";
-import { fmtAmount, fmtDate, fmtDuration, fmtUsdc } from "@/lib/format";
+import { fmtAmount, fmtBondRule, fmtDate, fmtDuration, fmtUsdc } from "@/lib/format";
 import { whoIs } from "@/lib/demo/personas";
+import { DemoWalletAdapter } from "@/lib/demo/DemoWalletAdapter";
 import { MUSDC_MINT } from "@/lib/constants";
 import { Countdown } from "@/components/ui";
 
 function Tally({ meta }: { meta: MetaView }) {
   const lead = majoritySide(meta);
   return (
-    <div className="tally">
-      <div className={`y ${lead === "yes" ? "lead" : ""}`} style={lead === "yes" ? { color: "var(--yes)" } : undefined}>
-        <span className="num">{meta.votesYes}</span>
-        <span className="small muted">votes for Yes</span>
+    <>
+      <div className="tally">
+        <div className={`y ${lead === "yes" ? "lead" : ""}`} style={lead === "yes" ? { color: "var(--yes)" } : undefined}>
+          <span className="num">{meta.votesYes}</span>
+          <span className="small muted">votes for Yes</span>
+        </div>
+        <div className={`n ${lead === "no" ? "lead" : ""}`} style={lead === "no" ? { color: "var(--no)" } : undefined}>
+          <span className="num">{meta.votesNo}</span>
+          <span className="small muted">votes for No</span>
+        </div>
       </div>
-      <div className={`n ${lead === "no" ? "lead" : ""}`} style={lead === "no" ? { color: "var(--no)" } : undefined}>
-        <span className="num">{meta.votesNo}</span>
-        <span className="small muted">votes for No</span>
-      </div>
+      <p className="small muted" style={{ margin: "8px 0 0" }}>
+        Quorum <span className="num">{Math.min(totalVotes(meta), meta.minVotes)}</span> /{" "}
+        <span className="num">{meta.minVotes}</span> votes
+        {meta.maxExtensions > 0 && (
+          <>
+            {" · "}extensions used <span className="num">{meta.extensions}</span> /{" "}
+            <span className="num">{meta.maxExtensions}</span>
+          </>
+        )}
+      </p>
+    </>
+  );
+}
+
+/** Proposing and challenging are reserved for registered jurors (verified humans). */
+function JurorGate({ demo }: { demo: boolean }) {
+  return (
+    <div className="callout callout-warn">
+      <p style={{ margin: 0 }}>
+        <strong>Only registered jurors can propose or challenge.</strong> Each verified human gets one juror wallet, so
+        nobody can propose from one wallet and then judge their own dispute from another.
+      </p>
+      <Link href="/jury" className="btn btn-brass btn-block" style={{ marginTop: 10 }}>
+        Verify with World ID first
+      </Link>
+      {demo && (
+        <p className="small muted" style={{ margin: "8px 0 0" }}>
+          Demo mode: World ID verification simulated. Demo wallets are registered automatically once funded.
+        </p>
+      )}
     </div>
   );
 }
@@ -46,69 +85,112 @@ export function ResolutionPanel({
   meta,
   pm,
   balances,
+  vault,
+  fees,
 }: {
   meta: MetaView;
   pm: PmMarketView | null;
   balances: Balances | undefined;
+  vault: BN | null;
+  fees: BN | null;
 }) {
   const { connection } = useConnection();
-  const { publicKey } = useWallet();
+  const { publicKey, wallet } = useWallet();
+  const demo = wallet?.adapter instanceof DemoWalletAdapter;
   const { run, busy } = useTx();
   const now = useNow();
   const phase = phaseOf(meta, now);
-  const bond = fmtUsdc(meta.bondAmount, 0);
   const me = publicKey?.toBase58();
+  const { data: juror, loading: jurorLoading } = useJuror(publicKey);
 
-  // meta is a fresh object on every poll: key the fetcher on the address string.
+  // Bond of a new proposal scales with the pool; a challenge matches the stored bond.
+  const nextBond = vault ? computeBond(meta, vault) : null;
+  const activeBond = meta.status === "open" ? nextBond : meta.bondAmount;
+  const bond = activeBond ? fmtUsdc(activeBond, 2) : "…";
+  const bountyNow = meta.bounty.add(fees ?? new BN(0));
+
+  // meta is a fresh object on every poll: key the fetcher on the address string and round.
   const metaAddr = meta.address.toBase58();
+  const round = meta.round;
   const voteFetcher = useCallback(
-    () => (publicKey ? fetchVote(connection, new PublicKey(metaAddr), publicKey) : Promise.resolve(null)),
-    [connection, metaAddr, publicKey],
+    () =>
+      publicKey ? fetchVote(connection, new PublicKey(metaAddr), round, publicKey) : Promise.resolve(null),
+    [connection, metaAddr, round, publicKey],
   );
   const { data: myVote } = usePoll(meta.disputed ? voteFetcher : null, [voteFetcher, meta.disputed], 0);
 
   const usdc = balances?.tokens[MUSDC_MINT.toBase58()] ?? BigInt(0);
-  const hasBond = BigInt(usdc.toString()) >= BigInt(meta.bondAmount.toString());
+  const hasBond = activeBond !== null && BigInt(usdc.toString()) >= BigInt(activeBond.toString());
   const yesBal = Number(balances?.tokens[meta.yesMint.toBase58()] ?? BigInt(0)) / 1e6;
   const noBal = Number(balances?.tokens[meta.noMint.toBase58()] ?? BigInt(0)) / 1e6;
 
   const propose = (side: Side) =>
     publicKey && run(`Propose ${sideLabel(side)}`, () => buildPropose(connection, meta, publicKey, side));
   const challenge = () => publicKey && run("Challenge", () => buildChallenge(connection, meta, publicKey));
-  const finalize = () => publicKey && run("Finalize", () => buildFinalize(connection, meta, publicKey));
+  const finalize = (label: string) => publicKey && run(label, () => buildFinalize(connection, meta, publicKey));
+  const abort = () => publicKey && run("Abort dispute", () => buildAbortDispute(connection, meta, publicKey));
   const claimWinnings = () =>
     publicKey && run("Claim winnings", () => buildClaimWinnings(connection, meta.pmMarket, publicKey));
   const claimJuror = () =>
     publicKey && run("Claim juror reward", () => buildClaimJurorReward(connection, meta, publicKey));
 
   const needWallet = !publicKey;
-  const bondHint = !hasBond && publicKey ? <p className="small" style={{ color: "var(--no)" }}>You need {bond} mUSDC for the bond.</p> : null;
+  const notJuror = !!publicKey && !jurorLoading && juror === null;
+  const bondHint =
+    !hasBond && publicKey && activeBond ? (
+      <p className="small" style={{ color: "var(--no)" }}>
+        You need {bond} mUSDC for the bond.
+      </p>
+    ) : null;
+  const split = activeBond ? disputePayout(activeBond, bountyNow) : null;
 
   let body: React.ReactNode = null;
 
   if (phase === "trading") {
     body = (
       <p className="muted" style={{ margin: 0 }}>
-        Once trading closes on {fmtDate(meta.endTs)}, anyone can propose the outcome by posting a {bond} mUSDC bond. A
-        wrong proposal can be challenged with an equal bond and sent to a jury.
+        Once trading closes on {fmtDate(meta.endTs)}, any registered juror can propose the outcome by posting a bond,
+        currently <strong>{bond} mUSDC</strong> ({fmtBondRule(meta)}). A wrong proposal can be challenged with an equal
+        bond and sent to a jury.
       </p>
     );
   } else if (phase === "awaiting") {
     body = (
       <>
+        {meta.round > 0 && (
+          <p className="callout">
+            Dispute aborted, market reopened (round {meta.round + 1}). The jury reached no decision, so both bonds were
+            refunded. A new proposal starts a fresh dispute.
+          </p>
+        )}
         <p className="muted" style={{ marginTop: 0 }}>
-          Trading has closed. Read the rules and propose what happened. You post a <strong>{bond} mUSDC</strong> bond,
-          returned if nobody successfully challenges you within {fmtDuration(meta.livenessSecs)}.
+          Trading has closed. Read the rules and propose what happened. You post a <strong>{bond} mUSDC</strong> bond (
+          {fmtBondRule(meta)}). If nobody challenges within {fmtDuration(meta.livenessSecs)}, you get it back
+          {bountyNow.gtn(0) ? <> plus the {fmtUsdc(bountyNow)} mUSDC bounty</> : null}.
         </p>
-        <div className="propose-pick">
-          <button className="btn btn-yes btn-lg" disabled={needWallet || !hasBond || !!busy} onClick={() => propose("yes")}>
-            Propose Yes
-          </button>
-          <button className="btn btn-no btn-lg" disabled={needWallet || !hasBond || !!busy} onClick={() => propose("no")}>
-            Propose No
-          </button>
-        </div>
-        {bondHint}
+        {notJuror ? (
+          <JurorGate demo={demo} />
+        ) : (
+          <>
+            <div className="propose-pick">
+              <button
+                className="btn btn-yes btn-lg"
+                disabled={needWallet || !hasBond || !juror || !!busy}
+                onClick={() => propose("yes")}
+              >
+                Propose Yes
+              </button>
+              <button
+                className="btn btn-no btn-lg"
+                disabled={needWallet || !hasBond || !juror || !!busy}
+                onClick={() => propose("no")}
+              >
+                Propose No
+              </button>
+            </div>
+            {bondHint}
+          </>
+        )}
       </>
     );
   } else if (phase === "challenge") {
@@ -117,18 +199,26 @@ export function ResolutionPanel({
       <>
         <p style={{ marginTop: 0 }}>
           <strong>{whoIs(meta.proposer)}</strong> proposed{" "}
-          <strong style={{ color: `var(--${meta.proposedOutcome})` }}>{sideLabel(meta.proposedOutcome)}</strong>.
-          It stands unless challenged in the next <Countdown to={meta.proposalTs + meta.livenessSecs} />.
+          <strong style={{ color: `var(--${meta.proposedOutcome})` }}>{sideLabel(meta.proposedOutcome)}</strong> with a{" "}
+          {bond} mUSDC bond. It stands unless challenged in the next <Countdown to={meta.proposalTs + meta.livenessSecs} />.
         </p>
         {mine ? (
           <p className="callout">You made this proposal. Your bond comes back when it’s finalized.</p>
+        ) : notJuror ? (
+          <JurorGate demo={demo} />
         ) : (
           <>
             <p className="muted small">
-              Disagree? Challenge with an equal {bond} mUSDC bond. A jury of verified humans with no position in this
-              market decides. The side they back gets its bond back plus half of the other side’s.
+              Disagree? Challenge with the same {bond} mUSDC bond. A jury of registered jurors decides; those holding
+              YES or NO in their own wallet’s token accounts for this market are blocked from voting (a best-effort
+              check). The side the jury backs gets its bond back plus half of the other side’s
+              {split && <> ({fmtUsdc(split.winner)} mUSDC in total)</>}.
             </p>
-            <button className="btn btn-brass btn-lg btn-block" disabled={needWallet || !hasBond || !!busy} onClick={challenge}>
+            <button
+              className="btn btn-brass btn-lg btn-block"
+              disabled={needWallet || !hasBond || !juror || !!busy}
+              onClick={challenge}
+            >
               Challenge with a {bond} mUSDC bond
             </button>
             {bondHint}
@@ -139,53 +229,88 @@ export function ResolutionPanel({
   } else if (phase === "voting") {
     body = (
       <>
+        {meta.extensions > 0 && (
+          <p className="callout callout-warn">Voting extended (no quorum / tie). Jurors have more time to decide.</p>
+        )}
         <p style={{ marginTop: 0 }}>
           {whoIs(meta.challenger)} challenged the proposed{" "}
           <strong style={{ color: `var(--${meta.proposedOutcome})` }}>{sideLabel(meta.proposedOutcome)}</strong>.
-          The jury votes for another <Countdown to={meta.disputeEndTs} />.
+          The jury votes for another <Countdown to={meta.disputeEndTs} />. A decision needs at least {meta.minVotes}{" "}
+          votes and a strict majority.
         </p>
         <Tally meta={meta} />
         {myVote ? (
           <p className="callout">You voted {sideLabel(myVote.outcome)}.</p>
         ) : (
-          <Link href="/jury" className="btn btn-brass btn-block">
+          <Link href="/jury" className="btn btn-brass btn-block" style={{ marginTop: 12 }}>
             Go to the jury room
           </Link>
         )}
       </>
     );
+  } else if (phase === "extendable") {
+    const tie = totalVotes(meta) >= meta.minVotes;
+    body = (
+      <>
+        <Tally meta={meta} />
+        <p className="callout callout-warn">
+          No decision: {tie ? "the jury is tied" : `quorum not reached (${totalVotes(meta)} of ${meta.minVotes} votes)`}.
+          Finalizing now extends voting by {fmtDuration(meta.voteSecs)} instead of guessing (extension{" "}
+          {meta.extensions + 1} of {meta.maxExtensions}).
+        </p>
+        <button
+          className="btn btn-brass btn-lg btn-block"
+          disabled={needWallet || !!busy}
+          onClick={() => finalize("Extend voting")}
+        >
+          Extend the vote (no quorum / tie)
+        </button>
+      </>
+    );
+  } else if (phase === "abortable") {
+    body = (
+      <>
+        <Tally meta={meta} />
+        <p className="callout callout-warn">
+          Still no decision after {meta.maxExtensions} extension{meta.maxExtensions === 1 ? "" : "s"}. Anyone can abort
+          the dispute: both bonds go back to {whoIs(meta.proposer)} and {whoIs(meta.challenger)}, and the market reopens
+          for a new proposal (round {meta.round + 2}).
+        </p>
+        <button className="btn btn-brass btn-lg btn-block" disabled={needWallet || !!busy} onClick={abort}>
+          Abort the dispute and refund both bonds
+        </button>
+      </>
+    );
   } else if (phase === "finalizable") {
-    const tie = meta.status === "disputed" && majoritySide(meta) === null;
     const winner = finalizeWinner(meta);
-    const outcome: Side = meta.status === "disputed" ? (majoritySide(meta) ?? meta.proposedOutcome) : meta.proposedOutcome;
+    const outcome: Side = meta.status === "disputed" ? (decision(meta) ?? meta.proposedOutcome) : meta.proposedOutcome;
     body = (
       <>
         {meta.status === "disputed" && <Tally meta={meta} />}
-        {tie ? (
-          <p className="callout callout-warn">
-            The jury is tied. Finalizing now extends voting by {fmtDuration(meta.voteSecs)} instead of guessing.
-          </p>
-        ) : (
-          <p style={{ marginTop: meta.status === "disputed" ? 14 : 0 }}>
-            Ready to settle as <strong style={{ color: `var(--${outcome})` }}>{sideLabel(outcome)}</strong>. Anyone can
-            finalize.{" "}
-            {meta.status === "disputed" ? (
-              <>
-                {whoIs(winner)}
-                {me === winner.toBase58() ? " (you)" : ""} gets their {bond} mUSDC bond back plus half of{" "}
-                {whoIs(winner.equals(meta.proposer) ? meta.challenger : meta.proposer)}’s; the jurors who voted{" "}
-                {sideLabel(outcome)} share the other half.
-              </>
-            ) : (
-              <>
-                {whoIs(winner)}
-                {me === winner.toBase58() ? " (you)" : ""} gets the {bond} mUSDC bond back.
-              </>
-            )}
-          </p>
-        )}
-        <button className="btn btn-brass btn-lg btn-block" disabled={needWallet || !!busy} onClick={finalize}>
-          {tie ? "Extend the vote" : "Finalize the outcome"}
+        <p style={{ marginTop: meta.status === "disputed" ? 14 : 0 }}>
+          Ready to settle as <strong style={{ color: `var(--${outcome})` }}>{sideLabel(outcome)}</strong>. Anyone can
+          finalize.{" "}
+          {meta.status === "disputed" && split ? (
+            <>
+              {whoIs(winner)}
+              {me === winner.toBase58() ? " (you)" : ""} gets {fmtUsdc(split.winner)} mUSDC (their bond plus half of{" "}
+              {whoIs(winner.equals(meta.proposer) ? meta.challenger : meta.proposer)}’s); the jurors who voted{" "}
+              {sideLabel(outcome)} share {fmtUsdc(split.jurors)} mUSDC (the other half plus the bounty).
+            </>
+          ) : (
+            <>
+              {whoIs(winner)}
+              {me === winner.toBase58() ? " (you)" : ""} gets the {bond} mUSDC bond back
+              {bountyNow.gtn(0) ? <> plus the {fmtUsdc(bountyNow)} mUSDC bounty</> : null}.
+            </>
+          )}
+        </p>
+        <button
+          className="btn btn-brass btn-lg btn-block"
+          disabled={needWallet || !!busy}
+          onClick={() => finalize("Finalize")}
+        >
+          Finalize the outcome
         </button>
       </>
     );
@@ -205,6 +330,12 @@ export function ResolutionPanel({
           {pm && !pm.resolved && " Waiting for the pm-AMM market to reflect it…"}
         </p>
         {meta.disputed && <Tally meta={meta} />}
+        {meta.disputed && meta.majorityVotes > 0 && (
+          <p className="small muted">
+            Juror pool {fmtUsdc(meta.jurorPool)} mUSDC, split between {meta.majorityVotes} majority juror
+            {meta.majorityVotes === 1 ? "" : "s"} ({fmtUsdc(share)} each).
+          </p>
+        )}
         {winTokens > 0 ? (
           <button className="btn btn-brass btn-lg btn-block" disabled={!!busy} onClick={claimWinnings}>
             Claim {fmtAmount(winTokens)} mUSDC winnings

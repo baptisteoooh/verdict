@@ -57,3 +57,8 @@ export function fmtDate(unixSecs: number): string {
 export function utf8Len(s: string): number {
   return new TextEncoder().encode(s).length;
 }
+
+/** "1% of the pool, between 10 and 1,000 mUSDC" */
+export function fmtBondRule(rules: { minBond: BN; maxBond: BN; bondBps: number }): string {
+  return `${(rules.bondBps / 100).toLocaleString("en-US")}% of the pool, between ${fmtUsdc(rules.minBond, 0)} and ${fmtUsdc(rules.maxBond, 0)} mUSDC`;
+}

@@ -11,7 +11,7 @@ import { describeError } from "@/lib/errors";
 type Filter = "active" | "disputes" | "resolved" | "all";
 const FILTERS: { id: Filter; label: string; match: (p: Phase) => boolean }[] = [
   { id: "active", label: "Active", match: (p) => p !== "resolved" },
-  { id: "disputes", label: "In dispute", match: (p) => p === "voting" },
+  { id: "disputes", label: "In dispute", match: (p) => p === "voting" || p === "extendable" || p === "abortable" },
   { id: "resolved", label: "Resolved", match: (p) => p === "resolved" },
   { id: "all", label: "All", match: () => true },
 ];
@@ -94,6 +94,7 @@ export function MarketsDocket() {
                       </span>
                     )}
                     {pm && !pm.hasLiquidity && meta.status === "open" && <span>No liquidity yet</span>}
+                    {meta.status === "open" && meta.round > 0 && <span>Dispute aborted, reopened (round {meta.round + 1})</span>}
                     {meta.status !== "open" && meta.status !== "resolved" && (
                       <span>Bond {fmtUsdc(meta.bondAmount, 0)} mUSDC</span>
                     )}

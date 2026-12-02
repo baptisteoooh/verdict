@@ -12,7 +12,7 @@ const mono = IBM_Plex_Mono({ weight: ["400", "500"], subsets: ["latin"], variabl
 export const metadata: Metadata = {
   title: "Verdict — prediction markets you can trust",
   description:
-    "Prediction markets on Solana whose disputes are settled by World ID–verified humans with no stake in the outcome.",
+    "Prediction markets on Solana whose disputes are settled by a jury of World ID–verified humans.",
 };
 
 export const viewport: Viewport = {

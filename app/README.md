@@ -34,9 +34,11 @@ Alice (creator & trader), Bob (proposer), Carol (challenger), Juror 1, Juror 2, 
   0.045 SOL; creating a market needs ~0.04 SOL of rent) and requests 1,000 mUSDC from the pm-AMM
   devnet faucet (only for wallets under 100 mUSDC; the faucet allows one claim per wallet per hour).
   “Top up” in the bar retries by hand.
-- Abuse guards (in memory, per server instance): 0.05 SOL hard cap per request, 45 s cooldown per
-  wallet, 15 requests per IP per 10 min, 30 SOL grants per hour globally, the funder keeps a
-  0.1 SOL reserve, PDAs (off-curve addresses) are refused.
+- Abuse guards (shared across instances when Upstash/Vercel KV is configured, otherwise per
+  instance): 0.05 SOL hard cap per request, only wallets under 0.045 SOL, 45 s cooldown per wallet,
+  at most 4 SOL grants per wallet (30 days), 15 requests per IP per 10 min, 20 SOL grants per hour
+  and 60 per day globally (reserved before any network call, released if the transfer fails), the
+  funder keeps a 0.1 SOL reserve, PDAs (off-curve addresses) are refused.
 - Jurors register through the dev-mode path when `WORLD_ID_MOCK=1` (labelled *Dev mode* in the UI).
 - The full story takes ~12 minutes: Alice creates a 6-min market and buys YES, Juror 3 buys a little
   YES; after close Bob proposes the wrong side, Carol challenges; Jurors 1–2 register and vote
@@ -47,7 +49,7 @@ Alice (creator & trader), Bob (proposer), Carol (challenger), Juror 1, Juror 2, 
 
 | Variable | Where | Required | Purpose |
 |---|---|---|---|
-| `FUNDER_SECRET_KEY` | server | for demo funding | JSON array of 64 bytes. Devnet keypair that tops up demo wallets through `/api/demo/fund`. Keep only a few devnet SOL in it. |
+| `FUNDER_SECRET_KEY` | server | for demo funding | JSON array of 64 bytes. Devnet keypair that tops up demo wallets through `/api/demo/fund`. Keep at most ~0.5 devnet SOL in it. |
 | `RPC_URL` | server | no | Upstream JSON-RPC, proxied by `/api/rpc` so an API key never reaches the browser. Defaults to `https://api.devnet.solana.com`. |
 | `ATTESTER_SECRET_KEY` | server | for juror registration | JSON array of 64 bytes. Must be the `attester` stored in the Verdict config account. Co-signs `register_juror` after the proof is checked. |
 | `WORLD_RP_ID` | server | for real World ID | Relying-party id from the World Developer Portal (World ID 4.0). |
@@ -66,8 +68,8 @@ Alice (creator & trader), Bob (proposer), Carol (challenger), Juror 1, Juror 2, 
 
 ## How it talks to the chain
 
-- All RPC goes through `POST /api/rpc`. Transactions are confirmed by polling `getSignatureStatuses` (no websockets), so the proxy can be plain HTTP.
-- The public devnet RPC answers 429 to bursts, so the proxy serves identical reads from a short cache (~1.5 s for accounts and balances), coalesces concurrent duplicates, paces upstream calls (≤ 80 per 10 s, ≤ 35 per method) and retries a 429 twice. The UI refetches again ~2.5 s after each confirmed transaction so the cache never leaves it stale.
+- All RPC goes through `POST /api/rpc`. It relays only the JSON-RPC methods the app uses (allowlist), allows `getProgramAccounts` only on the Verdict and pm-AMM programs, caps batches at 20 entries and bodies at 64 KB, and replaces any upstream non-200 or non-JSON reply with a generic error. Transactions are confirmed by polling `getSignatureStatuses` (no websockets), so the proxy can be plain HTTP.
+- The public devnet RPC answers 429 to bursts, so the proxy serves identical reads from a short cache (~1.5 s for accounts and balances), coalesces concurrent duplicates, paces upstream calls (≤ 80 per 10 s, ≤ 35 per method, each batch entry counted; a request that can't get a slot within 8 s gets a 503) and retries a 429 twice. The UI refetches again ~2.5 s after each confirmed transaction so the cache never leaves it stale.
 - Swap quotes apply the pm-AMM accrual first (`L_eff = L₀·√(end − now)`, reserves rescaled at constant price), because the on-chain swap does; without it, quotes on short markets overstate the output and hit the slippage limit.
 - Wallet signs with `signTransaction`; the app sends through the proxy and maps Anchor errors (Verdict IDL, pm-AMM, SPL Token) to readable messages (`src/lib/errors.ts`).
 - Verdict client: `@anchor-lang/core` `Program` built from `src/idl/verdict.json`, with explicit accounts (`src/lib/verdict.ts`).
@@ -78,14 +80,36 @@ Alice (creator & trader), Bob (proposer), Carol (challenger), Juror 1, Juror 2, 
 
 1. `GET /api/worldid/rp-context` signs a short-lived World ID 4.0 RP context (`WORLD_RP_SIGNING_KEY`).
 2. IDKit (`IDKitRequestWidget`, orb preset, legacy proofs allowed) collects a proof whose **signal is the wallet address**.
-3. `POST /api/juror/register` checks the signal hash matches the wallet, verifies the proof with `https://developer.worldcoin.org/api/v4/verify/{rp_id}`, converts the nullifier to 32 bytes big-endian, checks the wallet/nullifier aren't registered yet, and returns a `register_juror` transaction with the wallet as fee payer, partially signed by the attester.
+3. `POST /api/juror/register` checks the signal hash matches the wallet, verifies the proof with `https://developer.worldcoin.org/api/v4/verify/{rp_id}`, requires the proof's `action` to equal `NEXT_PUBLIC_WORLD_ACTION`, converts the nullifier to 32 bytes big-endian, checks the wallet/nullifier aren't registered yet, and returns a `register_juror` transaction with the wallet as fee payer, partially signed by the attester. The instruction carries a compact copy of what was verified (≤ 512 bytes), emitted in the `JurorRegistered` event for public audit: `0x04` + the five 32-byte proof field elements (4 compressed Groth16, then the merkle root) for World ID 4.0, or `0x03` + merkle root + ABI-encoded proof for legacy 3.0 proofs.
 4. The wallet signs and sends it. The on-chain nullifier PDA makes one human = one juror.
 
-Dev mode (`WORLD_ID_MOCK=1`) skips steps 1–3's proof and is labelled in the UI.
+Dev mode (`WORLD_ID_MOCK=1`) skips steps 1–3's proof, records the bytes `"mock"` as the proof, is capped at 30 registrations per hour, and is labelled in the UI (`/api/juror/mode` and the register response both return `mode: "mock"`).
 
 ## Known limits
 
 - The real World ID path is implemented against IDKit 4.6 / verify API v4 but has not been exercised end to end (needs `WORLD_RP_ID` and `WORLD_RP_SIGNING_KEY`). The dev-mode transaction was verified by devnet simulation.
 - Position checks for jurors only look at the juror wallet's own token accounts (as on-chain).
 - LP withdrawals and residual claims are left to the pm-AMM app.
-- Demo wallets keep secret keys in `localStorage`: devnet test funds only. The funding and RPC limits are in memory, so they reset on restart and aren't shared between server instances (fine for a devnet demo, not for production). Dev-mode juror registration (`WORLD_ID_MOCK=1`) must stay off in production.
+- Demo wallets keep secret keys in `localStorage`: devnet test funds only. Without Upstash/Vercel KV, the funding, faucet and registration limits are in memory, so they reset on cold start and aren't shared between serverless instances; the RPC proxy's pacing, cache and per-IP limit are always per instance. Dev-mode juror registration (`WORLD_ID_MOCK=1`) has no proof of personhood behind it and must stay off for anything beyond a devnet demo.
+
+## Deploy (Vercel)
+
+Root directory `app`, framework Next.js, default build command. Set these in Project → Settings → Environment Variables (`app/.env.example` lists the names):
+
+| Variable | Required | Meaning |
+|---|---|---|
+| `RPC_URL` | recommended | Upstream Solana devnet JSON-RPC used by `/api/rpc` and the server routes (e.g. an OrbitFlare URL with its API key). Server-only; never logged or returned. Defaults to the public devnet endpoint, which rate-limits hard. |
+| `ATTESTER_SECRET_KEY` | for jurors | JSON array of 64 bytes. Must equal `config.attester` on-chain; co-signs `register_juror` after the proof is checked. |
+| `FUNDER_SECRET_KEY` | for demo wallets | JSON array of 64 bytes. Devnet keypair that tops up demo wallets via `/api/demo/fund`. Keep at most ~0.5 devnet SOL in it: that bounds what abuse can drain. |
+| `WORLD_ID_MOCK` | no | `1` enables dev-mode juror registration (no World ID). Needed for the hackathon demo; disclosed in the UI and capped per hour. |
+| `NEXT_PUBLIC_WORLD_APP_ID` | for World ID | World Developer Portal app id (`app_…`). Public. |
+| `NEXT_PUBLIC_WORLD_ACTION` | for World ID | Action id, default `verdict-juror`. The server rejects proofs made for any other action. Public. |
+| `NEXT_PUBLIC_WORLD_ENV` | no | `staging` (simulator) or `production`. Public. |
+| `WORLD_RP_ID` | for World ID | Relying-party id (`rp_…`) for World ID 4.0; also selects the verify endpoint. |
+| `WORLD_RP_SIGNING_KEY` | for World ID | RP signing key (hex) used by `/api/worldid/rp-context`. Server-only. |
+| `ALLOWED_ORIGINS` | no | Comma-separated extra origins allowed to POST to `/api/*` (e.g. a custom domain fronting another host). Same-origin requests always pass. |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | no | Upstash Redis REST endpoint and token. When set, rate-limit counters (funding, faucet, juror registration) are shared by all serverless instances and survive cold starts. `KV_REST_API_URL` / `KV_REST_API_TOKEN` (Vercel KV) work too. |
+
+- The attester, the program upgrade authority and the funder must be **three distinct keypairs**. A leaked funder key then only loses demo SOL; a leaked attester key can mint jurors but can't upgrade the program.
+- Mark the secret keys as *Sensitive* in Vercel and never give them a `NEXT_PUBLIC_` prefix.
+- Every `POST /api/*` requires `Content-Type: application/json` and refuses cross-site requests (`Sec-Fetch-Site` / `Origin` checks). Client IPs come from `x-real-ip` / `x-vercel-forwarded-for`, which Vercel sets.

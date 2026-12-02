@@ -48,7 +48,17 @@ export function Timeline({ meta, pm }: { meta: MetaView; pm: PmMarketView | null
         ),
       }
     : phase === "awaiting"
-      ? { name: "Proposed", state: "current", progress: 0, sub: "Waiting for anyone to propose" }
+      ? {
+          name: "Proposed",
+          state: "current",
+          progress: 0,
+          sub:
+            meta.round > 0 ? (
+              <>Dispute aborted, market reopened (round {meta.round + 1}). Waiting for a new proposal</>
+            ) : (
+              "Waiting for a registered juror to propose"
+            ),
+        }
       : { name: "Proposed", state: "todo", sub: "After trading closes" };
 
   let challenge: Step;
@@ -77,7 +87,18 @@ export function Timeline({ meta, pm }: { meta: MetaView; pm: PmMarketView | null
       sub:
         phase === "voting" ? (
           <>
-            {left(meta.disputeEndTs)} left, {meta.votesYes} Yes to {meta.votesNo} No
+            {meta.extensions > 0 && <>Voting extended (no quorum / tie). </>}
+            {left(meta.disputeEndTs)} left, {meta.votesYes} Yes to {meta.votesNo} No, quorum{" "}
+            {Math.min(meta.votesYes + meta.votesNo, meta.minVotes)}/{meta.minVotes}
+          </>
+        ) : phase === "extendable" ? (
+          <>
+            No decision (no quorum / tie), {meta.votesYes} Yes to {meta.votesNo} No. Finalize extends the vote
+          </>
+        ) : phase === "abortable" ? (
+          <>
+            No decision after {meta.extensions} extension{meta.extensions === 1 ? "" : "s"}. Abort refunds both bonds and
+            reopens the market
           </>
         ) : (
           <>Closed, {meta.votesYes} Yes to {meta.votesNo} No</>
@@ -92,6 +113,8 @@ export function Timeline({ meta, pm }: { meta: MetaView; pm: PmMarketView | null
     ? { name: "Resolved", state: "done", sub: <>{sideLabel(meta.finalOutcome)}, {fmtDate(meta.resolvedTs)}</> }
     : phase === "finalizable"
       ? { name: "Resolved", state: "todo", sub: "Waiting for finalize" }
+      : phase === "abortable"
+        ? { name: "Resolved", state: "todo", sub: "Not this round" }
       : { name: "Resolved", state: "todo", sub: "—" };
 
   const steps = [trading, proposal, challenge, jury, final];

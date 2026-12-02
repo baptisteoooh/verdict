@@ -48,6 +48,8 @@ const PHASE_TEXT: Record<Phase, string> = {
   challenge: "Challenge window",
   voting: "Jury voting",
   finalizable: "Ready to finalize",
+  extendable: "No decision, extend the vote",
+  abortable: "No decision, can be aborted",
   resolved: "Settled",
 };
 

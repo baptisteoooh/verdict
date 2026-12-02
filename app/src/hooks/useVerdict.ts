@@ -4,9 +4,18 @@ import { PublicKey } from "@solana/web3.js";
 import { useConnection } from "@solana/wallet-adapter-react";
 import { getAssociatedTokenAddressSync, AccountLayout } from "@solana/spl-token";
 import { usePoll } from "./usePoll";
-import { fetchAllMetas, fetchConfig, fetchMetaByPmMarket, type MetaView } from "@/lib/verdict";
+import BN from "bn.js";
+import {
+  fetchAllMetas,
+  fetchConfig,
+  fetchJuror,
+  fetchMetaByPmMarket,
+  fetchVaultBalance,
+  type MetaView,
+} from "@/lib/verdict";
 import { fetchPmMarket, fetchPmMarkets, type PmMarketView } from "@/lib/pmamm";
 import { MUSDC_MINT } from "@/lib/constants";
+import { authorityPda } from "@/lib/pda";
 
 export interface MarketRowData {
   meta: MetaView;
@@ -34,16 +43,32 @@ export function useMarkets(intervalMs = 15_000) {
   );
 }
 
+export interface MarketData {
+  meta: MetaView | null;
+  pm: PmMarketView | null;
+  /** mUSDC in the pm-AMM vault (raw). */
+  vault: BN | null;
+  /** Unswept pm-AMM creator fees of this market (raw). */
+  fees: BN | null;
+}
+
 export function useMarket(pmMarket: PublicKey | null, intervalMs = 5_000) {
   const { connection } = useConnection();
-  return usePoll<{ meta: MetaView | null; pm: PmMarketView | null } | null>(
+  return usePoll<MarketData | null>(
     pmMarket
       ? async () => {
           const [meta, pm] = await Promise.all([
             fetchMetaByPmMarket(connection, pmMarket),
             fetchPmMarket(connection, pmMarket),
           ]);
-          return { meta, pm };
+          if (!meta) return { meta, pm, vault: null, fees: null };
+          // The vault balance sizes the next bond; the fee account holds pm-AMM creator
+          // fees that finalize sweeps into the bounty.
+          const [vault, fees] = await Promise.all([
+            fetchVaultBalance(connection, meta.pmVault),
+            fetchVaultBalance(connection, getAssociatedTokenAddressSync(MUSDC_MINT, authorityPda(pmMarket), true)),
+          ]);
+          return { meta, pm, vault, fees };
         }
       : null,
     [connection, pmMarket?.toBase58()],
@@ -80,4 +105,14 @@ export function useBalances(owner: PublicKey | null, mints: PublicKey[] = [], in
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connection, owner, key]);
   return usePoll(owner ? fn : null, [fn], intervalMs);
+}
+
+/** The wallet's juror record (null when not registered). */
+export function useJuror(wallet: PublicKey | null, intervalMs = 15_000) {
+  const { connection } = useConnection();
+  const fn = useCallback(
+    () => (wallet ? fetchJuror(connection, wallet) : Promise.resolve(null)),
+    [connection, wallet],
+  );
+  return usePoll(fn, [fn], intervalMs);
 }

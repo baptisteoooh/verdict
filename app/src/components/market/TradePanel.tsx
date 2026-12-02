@@ -174,7 +174,8 @@ export function TradePanel({
                 : `${mode === "buy" ? "Buy" : "Sell"} ${side.toUpperCase()}`}
           </button>
           <p className="small faint" style={{ margin: "10px 0 0" }}>
-            Includes the pm-AMM’s 2% fee. Each winning token redeems for 1 mUSDC after resolution.
+            Includes the pm-AMM’s 2% fee; 1% of each trade goes to this market’s resolution bounty. Each winning token
+            redeems for 1 mUSDC after resolution. Holding YES or NO in this wallet bars it from this market’s jury.
           </p>
         </>
       )}

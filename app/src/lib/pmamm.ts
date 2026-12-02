@@ -219,7 +219,10 @@ export async function buildSwap(
     ata(MUSDC_MINT, signer),
     ata(MUSDC_MINT, PROTOCOL_DAO),
   ];
-  // Creator fee goes to the market authority (the Verdict authority PDA) — make sure its ATA exists.
+  // pm-AMM pays its creator fee to the ATA of the market's own authority, read from the
+  // pm-market account (bytes 8..40). For Verdict markets that is the per-market PDA
+  // ["authority", pm_market], whose ATA Verdict creates in create_market and sweeps
+  // into the bounty on finalize. The idempotent create keeps older markets working too.
   if (!m.authority.equals(signer)) pre.push(ata(MUSDC_MINT, m.authority));
   const ix = await client.ix.swap({
     signer,

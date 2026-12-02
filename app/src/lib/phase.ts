@@ -1,15 +1,25 @@
-import type { MetaView, Side } from "./verdict";
+import { decision, undecidedAction, type MetaView, type Side } from "./verdict";
 
 /**
  * Fine-grained lifecycle phase, derived from the on-chain status and the clock.
  * - trading:     market open, before end_ts
- * - awaiting:    ended, nobody proposed yet
+ * - awaiting:    ended, nobody proposed yet (or a dispute was aborted and the market reopened)
  * - challenge:   proposed, challenge window running
- * - finalizable: proposed and unchallenged past the window, or jury vote over
  * - voting:      disputed, jury vote running
+ * - finalizable: proposed and unchallenged past the window, or jury vote over with a decision
+ * - extendable:  jury vote over without a decision (no quorum or a tie); finalize extends it
+ * - abortable:   still no decision after every extension; the dispute can only be aborted
  * - resolved:    pm-AMM market resolved through Verdict
  */
-export type Phase = "trading" | "awaiting" | "challenge" | "voting" | "finalizable" | "resolved";
+export type Phase =
+  | "trading"
+  | "awaiting"
+  | "challenge"
+  | "voting"
+  | "finalizable"
+  | "extendable"
+  | "abortable"
+  | "resolved";
 
 export function phaseOf(meta: MetaView, now: number): Phase {
   switch (meta.status) {
@@ -18,7 +28,9 @@ export function phaseOf(meta: MetaView, now: number): Phase {
     case "proposed":
       return now < meta.proposalTs + meta.livenessSecs ? "challenge" : "finalizable";
     case "disputed":
-      return now < meta.disputeEndTs ? "voting" : "finalizable";
+      if (now < meta.disputeEndTs) return "voting";
+      if (decision(meta)) return "finalizable";
+      return undecidedAction(meta) === "extend" ? "extendable" : "abortable";
     default:
       return "resolved";
   }
@@ -42,5 +54,14 @@ export const sideLabel = (s: Side) => (s === "yes" ? "Yes" : "No");
 
 /** Sort key: things needing attention first, resolved last. */
 export function phaseRank(p: Phase): number {
-  return { voting: 0, challenge: 1, finalizable: 2, awaiting: 3, trading: 4, resolved: 5 }[p];
+  return {
+    voting: 0,
+    challenge: 1,
+    extendable: 2,
+    abortable: 2,
+    finalizable: 2,
+    awaiting: 3,
+    trading: 4,
+    resolved: 5,
+  }[p];
 }

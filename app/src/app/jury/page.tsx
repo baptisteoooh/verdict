@@ -20,7 +20,7 @@ import {
 } from "@/lib/verdict";
 import { sendPartiallySigned } from "@/lib/tx";
 import { phaseOf, sideLabel } from "@/lib/phase";
-import { fmtAmount, fmtDate, fmtUsdc } from "@/lib/format";
+import { fmtAmount, fmtBondRule, fmtDate, fmtUsdc } from "@/lib/format";
 import { Countdown, StatusBadge } from "@/components/ui";
 import { Gavel } from "@/components/Gavel";
 import type { RegisterResponse } from "@/components/jury/WorldIdButton";
@@ -29,6 +29,8 @@ const WorldIdButton = dynamic(() => import("@/components/jury/WorldIdButton").th
   ssr: false,
   loading: () => <button className="btn btn-brass btn-lg btn-block" disabled>Loading World ID…</button>,
 });
+
+const voteKey = (meta: { toBase58(): string }, round: number) => `${meta.toBase58()}:${round}`;
 
 interface Mode {
   mock: boolean;
@@ -78,16 +80,17 @@ export default function JuryPage() {
     (markets ?? []).forEach((r) => m.set(r.meta.address.toBase58(), r.meta));
     return m;
   }, [markets]);
-  const voteByMeta = useMemo(() => {
+  // Votes are per dispute round: only a vote in the market's current round counts.
+  const voteByRound = useMemo(() => {
     const m = new Map<string, VoteView>();
-    (votes ?? []).forEach((v) => m.set(v.marketMeta.toBase58(), v));
+    (votes ?? []).forEach((v) => m.set(voteKey(v.marketMeta, v.round), v));
     return m;
   }, [votes]);
 
   const [registering, setRegistering] = useState(false);
 
   async function finishRegistration(r: RegisterResponse) {
-    await runCustom(r.devMode ? "Register juror (dev mode)" : "Register juror", () =>
+    await runCustom(r.devMode ? "Register juror (demo mode: World ID verification simulated)" : "Register juror", () =>
       sendPartiallySigned(connection, wallet, r.tx, r.lastValidBlockHeight),
     );
   }
@@ -124,9 +127,10 @@ export default function JuryPage() {
     <div className="wrap">
       <h1 className="page-title">The jury room</h1>
       <p className="lede">
-        When a proposed outcome is challenged, registered jurors decide it. One verified human, one juror. Jurors holding
-        YES or NO in a market are blocked from voting on it, on-chain. Side with the majority and you share half of the
-        losing bond.
+        When a proposed outcome is challenged, registered jurors decide it. One verified human, one juror wallet, and only
+        registered jurors can propose or challenge outcomes. Jurors whose own wallet holds YES or NO in a market are
+        blocked from voting on it: a best-effort on-chain check of that wallet’s token accounts, not proof that a juror
+        has no stake elsewhere. Side with the majority and you share half of the losing bond plus the market’s bounty.
       </p>
 
       <div className="jury-grid">
@@ -156,7 +160,8 @@ export default function JuryPage() {
                   <div>
                     <strong>You’re a registered juror</strong>
                     <div className="small muted">
-                      Since {fmtDate(juror.registeredTs)}, {juror.votesCast} vote{juror.votesCast === 1 ? "" : "s"} cast
+                      Since {fmtDate(juror.registeredTs)}, {juror.votesCast} vote{juror.votesCast === 1 ? "" : "s"} cast.
+                      You can propose, challenge, and vote on disputes over proposals made after you registered.
                     </div>
                   </div>
                 </div>
@@ -171,7 +176,10 @@ export default function JuryPage() {
                   </div>
                   <div>
                     <strong>Become a juror</strong>
-                    <div className="small muted">Prove you’re a unique human with World ID. No personal data leaves your phone.</div>
+                    <div className="small muted">
+                      Prove you’re a unique human with World ID. No personal data leaves your phone. Jurors can also
+                      propose and challenge outcomes.
+                    </div>
                   </div>
                 </div>
                 {mode?.worldId && (
@@ -192,9 +200,10 @@ export default function JuryPage() {
                       {registering ? "Registering…" : "Register without World ID"}
                     </button>
                     <p className="small" style={{ margin: "8px 0 0" }}>
-                      <span className="dev-tag">Dev mode</span>{" "}
+                      <span className="dev-tag">Demo mode</span>{" "}
                       <span className="muted">
-                        Skips the World ID proof. The server derives a stand-in identity from your wallet. Test use only.
+                        Demo mode: World ID verification simulated. The server derives a stand-in identity from your
+                        wallet instead of checking a proof. Test use only.
                       </span>
                     </p>
                   </div>
@@ -210,10 +219,14 @@ export default function JuryPage() {
               <dl className="kv">
                 <dt>Registered jurors</dt>
                 <dd className="num">{config.jurorCount}</dd>
-                <dt>Bond at stake per side</dt>
-                <dd className="num">{fmtUsdc(config.bondAmount, 0)} mUSDC</dd>
+                <dt>Bond per side</dt>
+                <dd>{fmtBondRule(config)}</dd>
                 <dt>Juror pool per dispute</dt>
-                <dd className="num">{fmtUsdc(config.bondAmount.sub(config.bondAmount.divn(2)), 0)} mUSDC</dd>
+                <dd>Half the losing bond plus the market’s bounty</dd>
+                <dt>Quorum</dt>
+                <dd className="num">
+                  {config.minVotes} votes, extended up to {config.maxExtensions}× if undecided
+                </dd>
               </dl>
             </section>
           )}
@@ -233,7 +246,8 @@ export default function JuryPage() {
           ) : (
             disputes.map((d) => {
               const voting = phaseOf(d, now) === "voting";
-              const myVote = voteByMeta.get(d.address.toBase58());
+              const myVote = voteByRound.get(voteKey(d.address, d.round));
+              const tooLate = !!juror && juror.registeredTs >= d.proposalTs;
               const y = Number(balances?.tokens[d.yesMint.toBase58()] ?? BigInt(0)) / 1e6;
               const n = Number(balances?.tokens[d.noMint.toBase58()] ?? BigInt(0)) / 1e6;
               const me = publicKey?.toBase58();
@@ -273,7 +287,12 @@ export default function JuryPage() {
                   <p className="small" style={{ margin: "10px 0 0" }}>
                     Proposed <strong style={{ color: `var(--${d.proposedOutcome})` }}>{sideLabel(d.proposedOutcome)}</strong>,
                     then challenged. Jury so far: <span className="num">{d.votesYes}</span> Yes,{" "}
-                    <span className="num">{d.votesNo}</span> No.
+                    <span className="num">{d.votesNo}</span> No (quorum{" "}
+                    <span className="num">
+                      {Math.min(d.votesYes + d.votesNo, d.minVotes)}/{d.minVotes}
+                    </span>
+                    {d.round > 0 && <>, round {d.round + 1}</>}
+                    {d.extensions > 0 && <>, voting extended (no quorum / tie)</>}).
                   </p>
 
                   {myVote ? (
@@ -290,8 +309,8 @@ export default function JuryPage() {
                     <p className="callout callout-no" style={{ marginBottom: 0 }}>
                       <strong>You can’t vote here:</strong> you hold {y > 0 ? `${fmtAmount(y)} YES` : ""}
                       {y > 0 && n > 0 ? " and " : ""}
-                      {n > 0 ? `${fmtAmount(n)} NO` : ""} in this market. Jurors must have no stake in the outcome, so
-                      this one is left to other jurors.
+                      {n > 0 ? `${fmtAmount(n)} NO` : ""} in this market, and the on-chain check bars wallets holding
+                      YES or NO from its jury, so this one is left to other jurors.
                     </p>
                   ) : !positionKnown ? (
                     <p className="small muted" style={{ marginBottom: 0 }}>
@@ -300,6 +319,12 @@ export default function JuryPage() {
                   ) : !juror ? (
                     <p className="small muted" style={{ marginBottom: 0 }}>
                       {jurorLoading ? "Checking your juror status…" : "Register as a juror (left) to vote."}
+                    </p>
+                  ) : tooLate ? (
+                    <p className="callout callout-no" style={{ marginBottom: 0 }}>
+                      <strong>Registered too late for this dispute:</strong> you became a juror on{" "}
+                      {fmtDate(juror.registeredTs)}, after this outcome was proposed ({fmtDate(d.proposalTs)}). Only
+                      jurors registered before a proposal can judge it, so nobody can sign up just to swing a vote.
                     </p>
                   ) : (
                     <div className="dispute-actions">
@@ -324,7 +349,9 @@ export default function JuryPage() {
               <ul className="docket">
                 {pastVotes.map(({ v, meta }) => {
                   const resolved = meta.status === "resolved";
-                  const won = resolved && v.outcome === meta.finalOutcome;
+                  // Rewards only go to votes in the round that resolved; earlier rounds were aborted.
+                  const staleRound = v.round !== meta.round;
+                  const won = resolved && !staleRound && v.outcome === meta.finalOutcome;
                   const claimable = won && !v.claimed && meta.majorityVotes > 0;
                   return (
                     <li key={v.address.toBase58()} className="case-row" style={{ gridTemplateColumns: "minmax(0,1fr) auto" }}>
@@ -333,7 +360,10 @@ export default function JuryPage() {
                           {meta.question}
                         </Link>
                         <div className="case-meta">
-                          <span>You voted {sideLabel(v.outcome)}</span>
+                          <span>
+                            You voted {sideLabel(v.outcome)}
+                            {(meta.round > 0 || v.round > 0) && <> in round {v.round + 1}</>}
+                          </span>
                           <StatusBadge meta={meta} />
                         </div>
                       </div>
@@ -344,6 +374,8 @@ export default function JuryPage() {
                           </button>
                         ) : v.claimed ? (
                           <span className="small muted">Reward claimed</span>
+                        ) : staleRound ? (
+                          <span className="small muted">Dispute aborted, bonds refunded</span>
                         ) : resolved ? (
                           <span className="small muted">{won ? "No reward" : "Minority vote"}</span>
                         ) : (

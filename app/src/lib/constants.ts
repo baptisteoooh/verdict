@@ -2,7 +2,7 @@ import { PublicKey } from "@solana/web3.js";
 
 export const CLUSTER = "devnet" as const;
 
-export const VERDICT_PROGRAM_ID = new PublicKey("HiZzt41prTZDfDNpb4SzkbC7zRiioL3SAKpxieT6agau");
+export const VERDICT_PROGRAM_ID = new PublicKey("9RxHa1XRtmFbzRuZfdUUgisyDzkNayaqYKJXthdFJ2Po");
 export const PM_AMM_PROGRAM_ID = new PublicKey("GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y");
 export const TOKEN_METADATA_PROGRAM_ID = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
 /** Devnet mock USDC used as pm-AMM collateral and Verdict bonds. */

@@ -8,6 +8,48 @@ export function upstreamRpcUrl(): string {
   return process.env.RPC_URL?.trim() || PUBLIC_DEVNET_RPC;
 }
 
+let fragmentsFor: string | undefined;
+let fragments: string[] = [];
+
+/** Secret-bearing pieces of RPC_URL (the URL, its query values, long path segments). */
+function secretFragments(): string[] {
+  const url = process.env.RPC_URL?.trim() ?? "";
+  if (url === fragmentsFor) return fragments;
+  const out = new Set<string>();
+  if (url) {
+    out.add(url);
+    try {
+      const u = new URL(url);
+      for (const v of u.searchParams.values()) if (v.length >= 6) out.add(v);
+      for (const p of u.pathname.split("/")) if (p.length >= 16) out.add(p);
+      if (u.password) out.add(u.password);
+    } catch {
+      /* not a URL */
+    }
+  }
+  fragmentsFor = url;
+  fragments = [...out].sort((a, b) => b.length - a.length);
+  return fragments;
+}
+
+/** Replace any RPC_URL secret fragment found in `s`. Cheap when there is none. */
+export function scrubSecrets(s: string): string {
+  for (const f of secretFragments()) if (s.includes(f)) s = s.split(f).join("[redacted]");
+  return s;
+}
+
+/**
+ * Strip anything that could expose the upstream RPC URL or its key from a
+ * message before it is logged or returned.
+ */
+export function redact(input: unknown): string {
+  const s = scrubSecrets(input instanceof Error ? input.message : typeof input === "string" ? input : String(input));
+  return s
+    .replace(/https?:\/\/[^\s"'<>]+/gi, "[url]")
+    .replace(/(api[-_]?key|token|secret)=([^&\s"']+)/gi, "$1=[redacted]")
+    .slice(0, 500);
+}
+
 export function serverConnection(): Connection {
   return new Connection(upstreamRpcUrl(), { commitment: "confirmed" });
 }
