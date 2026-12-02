@@ -1,35 +1,52 @@
 import type { Metadata, Viewport } from "next";
-import { IBM_Plex_Mono, IBM_Plex_Sans, Libre_Caslon_Display } from "next/font/google";
+import Link from "next/link";
+import { Host_Grotesk, JetBrains_Mono } from "next/font/google";
 import "@solana/wallet-adapter-react-ui/styles.css";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
 import { Header } from "@/components/Header";
+import { VERDICT_PROGRAM_ID, explorerAccount } from "@/lib/constants";
 
-const display = Libre_Caslon_Display({ weight: "400", subsets: ["latin"], variable: "--font-display" });
-const sans = IBM_Plex_Sans({ weight: ["400", "500", "600"], subsets: ["latin"], variable: "--font-sans" });
-const mono = IBM_Plex_Mono({ weight: ["400", "500"], subsets: ["latin"], variable: "--font-mono" });
+const sans = Host_Grotesk({ subsets: ["latin"], variable: "--font-sans-src", display: "swap" });
+const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono-src", display: "swap" });
 
 export const metadata: Metadata = {
-  title: "Verdict — prediction markets you can trust",
+  title: { default: "Verdict · prediction markets that settle honestly", template: "%s · Verdict" },
   description:
-    "Prediction markets on Solana whose disputes are settled by a jury of World ID–verified humans.",
+    "Verdict settles PREDICT pm-AMM prediction markets on Solana: bonded proposals, open challenges, and a jury of World ID–verified humans.",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#101828",
+  themeColor: "#0b0c0e",
   colorScheme: "dark",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${display.variable} ${sans.variable} ${mono.variable}`}>
+    <html lang="en" className={`${sans.variable} ${mono.variable}`}>
       <body>
+        <a href="#main" className="skip-link">
+          Skip to content
+        </a>
         <Providers>
           <Header />
-          <main className="site-main">{children}</main>
+          <main id="main" className="site-main">
+            {children}
+          </main>
           <footer className="site-footer">
-            <div className="wrap">
-              Devnet demo. Markets trade on the PREDICT pm-AMM; Verdict is their resolution authority. Test tokens only.
+            <div className="wrap footer-row">
+              <span>Solana devnet. Test tokens only. Markets trade on the PREDICT pm-AMM; Verdict is their resolution authority.</span>
+              <span>
+                <Link href="/how-it-works">How it works</Link>
+                {" · "}
+                <a href={explorerAccount(VERDICT_PROGRAM_ID.toBase58())} target="_blank" rel="noreferrer">
+                  Program on explorer
+                </a>
+                {" · "}
+                <a href="https://github.com/baptisteoooh/verdict" target="_blank" rel="noreferrer">
+                  Source
+                </a>
+              </span>
             </div>
           </footer>
         </Providers>

@@ -15,8 +15,9 @@ import { DEMO_WALLET_NAME, DemoWalletAdapter } from "@/lib/demo/DemoWalletAdapte
 
 const NAV = [
   { href: "/", label: "Markets" },
+  { href: "/jury", label: "Jury room" },
   { href: "/create", label: "Create" },
-  { href: "/jury", label: "Jury" },
+  { href: "/how-it-works", label: "How it works" },
 ];
 
 export function Header() {
@@ -75,7 +76,7 @@ export function Header() {
             Devnet
           </span>
           {!isDemo && publicKey && bal && bal.sol < 0.01 && (
-            <a className="balance" href="https://faucet.solana.com" target="_blank" rel="noreferrer" style={{ color: "var(--warn)" }}>
+            <a className="balance" href="https://faucet.solana.com" target="_blank" rel="noreferrer" style={{ color: "var(--warn)" }} title="Get free devnet SOL for fees">
               Needs devnet SOL
             </a>
           )}
@@ -84,7 +85,7 @@ export function Header() {
               <span className="num">{musdc !== undefined ? fmtUsdc(musdc) : "…"}</span> mUSDC
             </span>
           )}
-          {mounted && !publicKey && (
+          {mounted && !publicKey && pathname !== "/" && (
             <button
               className="btn btn-quiet btn-demo"
               onClick={() => select(DEMO_WALLET_NAME)}
@@ -102,7 +103,7 @@ export function Header() {
         </div>
       </div>
       {mounted && publicKey && !isDemo && (
-        <p className="small muted" style={{ margin: "4px 0 0", textAlign: "right" }}>
+        <p className="wallet-hint wrap">
           Devnet only. In Phantom: Settings → Developer Settings → Testnet Mode, then Solana Devnet.
         </p>
       )}

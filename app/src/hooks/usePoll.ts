@@ -15,13 +15,16 @@ export function usePoll<T>(fn: (() => Promise<T>) | null, deps: unknown[], inter
   const [loading, setLoading] = useState(true);
   const fnRef = useRef(fn);
   const seq = useRef(0);
+  const inFlight = useRef(false);
 
   useEffect(() => {
     fnRef.current = fn;
   });
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (fromTimer = false) => {
     const f = fnRef.current;
+    // A slow RPC must not let timer ticks pile up and discard every answer.
+    if (fromTimer && inFlight.current) return;
     if (!f) {
       seq.current++;
       setData(undefined);
@@ -29,6 +32,7 @@ export function usePoll<T>(fn: (() => Promise<T>) | null, deps: unknown[], inter
       return;
     }
     const id = ++seq.current;
+    inFlight.current = true;
     try {
       const v = await f();
       if (id === seq.current) {
@@ -38,7 +42,10 @@ export function usePoll<T>(fn: (() => Promise<T>) | null, deps: unknown[], inter
     } catch (e) {
       if (id === seq.current) setError(e);
     } finally {
-      if (id === seq.current) setLoading(false);
+      if (id === seq.current) {
+        setLoading(false);
+        inFlight.current = false;
+      }
     }
   }, []);
 
@@ -56,7 +63,7 @@ export function usePoll<T>(fn: (() => Promise<T>) | null, deps: unknown[], inter
     void refresh();
     const t = intervalMs
       ? setInterval(() => {
-          if (document.visibilityState === "visible") void refresh();
+          if (document.visibilityState === "visible") void refresh(true);
         }, intervalMs)
       : undefined;
     const onRefresh = () => void refresh();

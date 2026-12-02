@@ -11,7 +11,7 @@ import { useNow } from "@/hooks/useClock";
 import { buildCreateMarket, randomMarketId } from "@/lib/verdict";
 import { buildDepositLiquidity } from "@/lib/pmamm";
 import { MAX_QUESTION_BYTES, MAX_RULES_BYTES, MIN_DURATION_SECS, MUSDC_MINT } from "@/lib/constants";
-import { fmtBondRule, fmtDate, fmtDuration, utf8Len } from "@/lib/format";
+import { fmtBondRule, fmtDate, fmtDuration, parseAmount, utf8Len } from "@/lib/format";
 
 const PRESETS = [
   { id: "demo", label: "6 min (demo)", secs: 6 * 60 },
@@ -42,8 +42,8 @@ export default function CreatePage() {
   const qLen = utf8Len(question.trim());
   const rLen = utf8Len(rules.trim());
   const durationSecs =
-    preset === "custom" ? Math.round(Number(customMinutes) * 60) : PRESETS.find((p) => p.id === preset)!.secs;
-  const seedAmount = Number(seed);
+    preset === "custom" ? Math.round(parseAmount(customMinutes) * 60) : PRESETS.find((p) => p.id === preset)!.secs;
+  const seedAmount = parseAmount(seed);
   const musdc = bal?.tokens[MUSDC_MINT.toBase58()];
   const musdcHuman = musdc !== undefined ? Number(musdc) / 1e6 : null;
 
@@ -217,7 +217,7 @@ export default function CreatePage() {
           </div>
         )}
 
-        <button type="submit" className="btn btn-brass btn-lg btn-block" disabled={!!busy || step !== "idle"}>
+        <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={!!busy || step !== "idle"}>
           {step === "creating"
             ? "Creating market…"
             : step === "seeding"

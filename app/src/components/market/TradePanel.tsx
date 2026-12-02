@@ -6,7 +6,7 @@ import type { SwapDirection } from "@pm-amm/sdk";
 import type { MetaView } from "@/lib/verdict";
 import { buildDepositLiquidity, buildSwap, quote, type PmMarketView } from "@/lib/pmamm";
 import { useTx } from "@/components/TxProvider";
-import { fmtAmount, fmtCents } from "@/lib/format";
+import { fmtAmount, fmtCents, parseAmount } from "@/lib/format";
 import { MUSDC_MINT } from "@/lib/constants";
 import type { Balances } from "@/hooks/useVerdict";
 import { useNow } from "@/hooks/useClock";
@@ -39,7 +39,7 @@ export function TradePanel({
   const usdc = balances ? Number(balances.tokens[MUSDC_MINT.toBase58()] ?? BigInt(0)) / 1e6 : 0;
   const held = (s: "yes" | "no") =>
     balances ? Number(balances.tokens[(s === "yes" ? meta.yesMint : meta.noMint).toBase58()] ?? BigInt(0)) / 1e6 : 0;
-  const amt = Number(amount);
+  const amt = parseAmount(amount);
   const max = mode === "buy" ? usdc : held(side);
 
   const q = useMemo(
@@ -49,7 +49,7 @@ export function TradePanel({
 
   const price = side === "yes" ? pm.yesPrice : 1 - pm.yesPrice;
   const canTrade = trading && pm.hasLiquidity;
-  const tooMuch = amt > max + 1e-9;
+  const tooMuch = balances !== undefined && amt > max + 1e-9;
 
   async function submit() {
     if (!publicKey || !q) return;
@@ -64,7 +64,7 @@ export function TradePanel({
 
   async function addLiquidity() {
     if (!publicKey) return;
-    const v = Number(lpAmount);
+    const v = parseAmount(lpAmount);
     if (!(v > 0)) return;
     await run("Add liquidity", () =>
       buildDepositLiquidity(connection, pm.address, publicKey, new BN(Math.floor(v * 1e6))),
@@ -151,7 +151,7 @@ export function TradePanel({
                     type="button"
                     className="chip"
                     aria-pressed={slippage === s}
-                    style={slippage === s ? { color: "var(--parchment)", borderColor: "var(--brass)" } : undefined}
+                    
                     onClick={() => setSlippage(s)}
                   >
                     {s * 100}%
@@ -192,7 +192,7 @@ export function TradePanel({
             onChange={(e) => setLpAmount(e.target.value)}
             aria-label="Liquidity amount in mUSDC"
           />
-          <button className="btn btn-quiet" onClick={addLiquidity} disabled={!publicKey || !!busy || !(Number(lpAmount) > 0)}>
+          <button className="btn btn-quiet" onClick={addLiquidity} disabled={!publicKey || !!busy || !(parseAmount(lpAmount) > 0)}>
             Deposit
           </button>
         </div>

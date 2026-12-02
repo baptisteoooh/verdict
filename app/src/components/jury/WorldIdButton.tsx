@@ -72,7 +72,7 @@ export function WorldIdButton({
 
   return (
     <>
-      <button className="btn btn-brass btn-lg btn-block" onClick={start} disabled={disabled || loading}>
+      <button className="btn btn-primary btn-lg btn-block" onClick={start} disabled={disabled || loading}>
         {loading ? "Preparing World ID…" : "Verify with World ID"}
       </button>
       {rpContext && (

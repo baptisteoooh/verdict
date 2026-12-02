@@ -3,15 +3,15 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useMarkets } from "@/hooks/useVerdict";
 import { useNow } from "@/hooks/useClock";
-import { phaseOf, phaseRank, type Phase } from "@/lib/phase";
+import { needsAction, phaseOf, phaseRank, type Phase } from "@/lib/phase";
 import { PhaseClock, PriceMeter, Skeleton, StatusBadge } from "./ui";
 import { fmtUsdc } from "@/lib/format";
 import { describeError } from "@/lib/errors";
 
-type Filter = "active" | "disputes" | "resolved" | "all";
+type Filter = "action" | "trading" | "resolved" | "all";
 const FILTERS: { id: Filter; label: string; match: (p: Phase) => boolean }[] = [
-  { id: "active", label: "Active", match: (p) => p !== "resolved" },
-  { id: "disputes", label: "In dispute", match: (p) => p === "voting" || p === "extendable" || p === "abortable" },
+  { id: "action", label: "Needs action", match: needsAction },
+  { id: "trading", label: "Trading", match: (p) => p === "trading" },
   { id: "resolved", label: "Resolved", match: (p) => p === "resolved" },
   { id: "all", label: "All", match: () => true },
 ];
@@ -19,7 +19,18 @@ const FILTERS: { id: Filter; label: string; match: (p: Phase) => boolean }[] = [
 export function MarketsDocket() {
   const { data, error, loading } = useMarkets();
   const now = useNow();
-  const [filter, setFilter] = useState<Filter>("active");
+  const [picked, setPicked] = useState<Filter | null>(null);
+  const counts = useMemo(() => {
+    const c: Record<Filter, number> = { action: 0, trading: 0, resolved: 0, all: 0 };
+    (data ?? []).forEach((r) => {
+      const p = phaseOf(r.meta, now);
+      FILTERS.forEach((f) => f.match(p) && c[f.id]++);
+    });
+    return c;
+  }, [data, now]);
+  // Default to what needs someone, else everything.
+  const filter: Filter = picked ?? (counts.action > 0 ? "action" : "all");
+  const setFilter = setPicked;
 
   const rows = useMemo(() => {
     if (!data) return [];
@@ -36,7 +47,7 @@ export function MarketsDocket() {
   }, [data, filter, now]);
 
   return (
-    <section aria-labelledby="docket-title">
+    <section aria-labelledby="docket-title" id="markets" style={{ scrollMarginTop: 80 }}>
       <div className="docket-head">
         <h2 id="docket-title" className="section-title">
           Markets
@@ -45,6 +56,7 @@ export function MarketsDocket() {
           {FILTERS.map((f) => (
             <button key={f.id} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
               {f.label}
+              {data && <span className="n">{counts[f.id]}</span>}
             </button>
           ))}
         </div>
@@ -72,7 +84,7 @@ export function MarketsDocket() {
 
       {data && rows.length === 0 && (
         <div className="empty">
-          <strong>{filter === "active" ? "No open markets right now" : "Nothing here yet"}</strong>
+          <strong>{filter === "action" ? "Nothing needs action right now" : "Nothing here yet"}</strong>
           Create one in under a minute — the 6-minute demo preset walks through the whole resolution flow.{" "}
           <Link href="/create">Create a market</Link>
         </div>
@@ -83,7 +95,7 @@ export function MarketsDocket() {
           {rows.map(({ meta, pm }) => (
             <li key={meta.address.toBase58()}>
               <Link href={`/market/${meta.pmMarket.toBase58()}`} className="case-row">
-                <span className="case-no">No. {meta.marketId.toString(16).slice(-6).toUpperCase()}</span>
+                <span className="case-no">{meta.marketId.toString(16).slice(-6).toUpperCase()}</span>
                 <div>
                   <div className="case-q">{meta.question}</div>
                   <div className="case-meta">

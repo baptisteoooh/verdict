@@ -26,11 +26,12 @@ import { phaseOf, sideLabel } from "@/lib/phase";
 import { fmtBondRule, fmtDate, fmtUsdcExact } from "@/lib/format";
 import { Countdown, StatusBadge } from "@/components/ui";
 import { Gavel } from "@/components/Gavel";
+import { describeError } from "@/lib/errors";
 import type { RegisterResponse } from "@/components/jury/WorldIdButton";
 
 const WorldIdButton = dynamic(() => import("@/components/jury/WorldIdButton").then((m) => m.WorldIdButton), {
   ssr: false,
-  loading: () => <button className="btn btn-brass btn-lg btn-block" disabled>Loading World ID…</button>,
+  loading: () => <button className="btn btn-primary btn-lg btn-block" disabled>Loading World ID…</button>,
 });
 
 const voteKey = (meta: { toBase58(): string }, round: number) => `${meta.toBase58()}:${round}`;
@@ -49,7 +50,7 @@ export default function JuryPage() {
   const { run, runCustom, notify, busy } = useTx();
   const now = useNow();
   const { data: config } = useConfig();
-  const { data: markets } = useMarkets(10_000);
+  const { data: markets, error: marketsError } = useMarkets(10_000);
 
   const { data: mode } = usePoll<Mode>(
     async () => (await fetch("/api/juror/mode", { cache: "no-store" })).json(),
@@ -60,7 +61,7 @@ export default function JuryPage() {
     () => (publicKey ? fetchJuror(connection, publicKey) : Promise.resolve(null)),
     [connection, publicKey],
   );
-  const { data: juror, loading: jurorLoading } = usePoll(jurorFetcher, [jurorFetcher], 15_000);
+  const { data: juror, loading: jurorLoading, error: jurorError } = usePoll(jurorFetcher, [jurorFetcher], 15_000);
   const votesFetcher = useCallback(
     () => (publicKey ? fetchVotesByJuror(connection, publicKey) : Promise.resolve([] as VoteView[])),
     [connection, publicKey],
@@ -75,6 +76,11 @@ export default function JuryPage() {
         .sort((a, b) => a.disputeEndTs - b.disputeEndTs),
     [markets],
   );
+  const byPhase = (ps: string[]) =>
+    (markets ?? []).map((m) => m.meta).filter((m) => ps.includes(phaseOf(m, now)));
+  const challengeable = byPhase(["challenge"]);
+  const needProposal = byPhase(["awaiting"]);
+  const toSettle = byPhase(["finalizable", "extendable", "abortable"]).filter((m) => m.status !== "disputed");
   const mints = useMemo(() => disputes.flatMap((d) => [d.yesMint, d.noMint]), [disputes]);
   const { data: balances } = useBalances(publicKey, mints, 10_000);
 
@@ -129,12 +135,11 @@ export default function JuryPage() {
   return (
     <div className="wrap">
       <h1 className="page-title">The jury room</h1>
+      <title>Jury room</title>
       <p className="lede">
-        When a proposed outcome is challenged, registered jurors decide it. One verified human, one juror wallet, and only
-        registered jurors can propose or challenge outcomes. Jurors whose own wallet holds YES or NO in a market are
-        blocked from voting on it: a best-effort on-chain check of that wallet’s token accounts, not proof that a juror
-        has no stake elsewhere. Only jurors registered before a market’s trading closed can judge it. Side with the
-        majority and you share half of the losing bond; the bounty goes to the party you back.
+        Verified humans settle disputed markets: one person, one juror seat. You can’t judge a market your juror wallet
+        holds a position in, or one whose trading closed before you registered.{" "}
+        <Link href="/how-it-works">How it works</Link>
       </p>
 
       <div className="jury-grid">
@@ -151,7 +156,7 @@ export default function JuryPage() {
                     <div className="small muted">Your juror seat is tied to one wallet.</div>
                   </div>
                 </div>
-                <button className="btn btn-brass btn-block" onClick={() => setVisible(true)}>
+                <button className="btn btn-primary btn-block" onClick={() => setVisible(true)}>
                   Connect wallet
                 </button>
               </>
@@ -173,6 +178,8 @@ export default function JuryPage() {
               </>
             ) : jurorLoading ? (
               <p className="muted">Checking your juror status…</p>
+            ) : juror === undefined && jurorError != null ? (
+              <p className="callout callout-no">Couldn’t check your juror status: {describeError(jurorError)} Retrying…</p>
             ) : (
               <>
                 <div className="seal" style={{ marginBottom: 14 }}>
@@ -198,7 +205,7 @@ export default function JuryPage() {
                 {mode?.mock && (
                   <div style={{ marginTop: mode.worldId ? 12 : 0 }}>
                     <button
-                      className={`btn btn-block ${mode.worldId ? "btn-quiet" : "btn-brass btn-lg"}`}
+                      className={`btn btn-block ${mode.worldId ? "btn-quiet" : "btn-primary btn-lg"}`}
                       onClick={registerMock}
                       disabled={registering || !!busy}
                     >
@@ -238,10 +245,13 @@ export default function JuryPage() {
         </aside>
 
         <div>
-          <h2 className="section-title" style={{ marginBottom: 14 }}>
-            Open disputes
+          <div className="queue-group">
+          <h2>
+            Disputes <span className="n">{markets ? disputes.length : ""}</span>
           </h2>
-          {markets === undefined ? (
+          {markets === undefined && marketsError != null ? (
+            <p className="callout callout-no">Couldn’t load markets: {describeError(marketsError)} Retrying…</p>
+          ) : markets === undefined ? (
             <p className="muted">Loading disputes…</p>
           ) : disputes.length === 0 ? (
             <div className="empty" style={{ paddingTop: 8 }}>
@@ -349,6 +359,10 @@ export default function JuryPage() {
             })
           )}
 
+          </div>
+          <QueueList title="Open to challenge" items={challengeable} note={(m) => <>Proposed <strong className={`side-${m.proposedOutcome}`}>{sideLabel(m.proposedOutcome)}</strong> · <Countdown to={m.proposalTs + m.livenessSecs} /> left to challenge</>} />
+          <QueueList title="Needs a proposal" items={needProposal} note={() => <>Trading closed · any juror can propose the outcome</>} />
+          <QueueList title="Ready to settle" items={toSettle} note={() => <>Anyone can finalize it</>} />
           {publicKey && pastVotes.length > 0 && (
             <>
               <h2 className="section-title" style={{ margin: "36px 0 14px" }}>
@@ -377,7 +391,7 @@ export default function JuryPage() {
                       </div>
                       <div>
                         {claimable ? (
-                          <button className="btn btn-brass" disabled={!!busy} onClick={() => claim(meta)}>
+                          <button className="btn btn-primary" disabled={!!busy} onClick={() => claim(meta)}>
                             Claim {fmtUsdcExact(jurorShare(meta))} mUSDC
                           </button>
                         ) : v.claimed ? (
@@ -398,6 +412,30 @@ export default function JuryPage() {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function QueueList({ title, items, note }: { title: string; items: MetaView[]; note: (m: MetaView) => React.ReactNode }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="queue-group">
+      <h2>
+        {title} <span className="n">{items.length}</span>
+      </h2>
+      <ul className="docket">
+        {items.map((m) => (
+          <li key={m.address.toBase58()}>
+            <Link href={`/market/${m.pmMarket.toBase58()}`} className="case-row" style={{ gridTemplateColumns: "minmax(0,1fr) auto" }}>
+              <div>
+                <span className="case-q">{m.question}</span>
+                <div className="case-meta">{note(m)}</div>
+              </div>
+              <span className="small muted">Open case →</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

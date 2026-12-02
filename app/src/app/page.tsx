@@ -1,48 +1,45 @@
-import Link from "next/link";
 import { MarketsDocket } from "@/components/MarketsDocket";
+import { HeroActions } from "@/components/home/HeroActions";
+import { ShowcaseCase } from "@/components/home/ShowcaseCase";
 
 export default function Home() {
   return (
     <div className="wrap">
       <section className="hero">
         <div>
-          <h1 className="display">Prediction markets you can trust.</h1>
+          <h1 className="display">
+            Prediction markets
+            <br />
+            that settle <em>honestly.</em>
+          </h1>
           <p className="hero-sub">
-            Disputes are settled by a jury of verified humans — not by whoever runs the market.
+            On pm-AMM, whoever runs a market decides its outcome alone. With Verdict, the outcome is a bonded claim that any
+            verified juror can challenge, and disputes go to a jury of World ID–verified humans.
           </p>
-          <div className="hero-actions">
-            <Link href="/create" className="btn btn-brass btn-lg">
-              Create a market
-            </Link>
-            <Link href="/jury" className="btn btn-quiet btn-lg">
-              Become a juror
-            </Link>
-          </div>
+          <HeroActions />
         </div>
-        <ol className="procedure" aria-label="How a market is settled">
-          <li>
-            <strong>Trade</strong>
-            <span>Buy YES or NO on the pm-AMM until the market closes.</span>
-          </li>
-          <li>
-            <strong>Propose the outcome</strong>
-            <span>Any registered juror can call it, backed by a bond that scales with the pool.</span>
-          </li>
-          <li>
-            <strong>Challenge, or let it stand</strong>
-            <span>No challenge in the window? The proposal settles the market.</span>
-          </li>
-          <li>
-            <strong>A jury decides disputes</strong>
-            <span>
-              World ID–verified humans registered before trading closed vote, once a quorum is reached. A juror whose own
-              wallet holds YES or NO in that market is barred on-chain (a best-effort check, not proof of no stake). The
-              side the jury backs gets its bond back, half the losing bond and the bounty; majority jurors share the
-              other half.
-            </span>
-          </li>
-        </ol>
+        <ShowcaseCase />
       </section>
+
+      <ol className="steps" aria-label="How a market is settled">
+        <li>
+          <strong>Trade YES or NO</strong>
+          <span>Trading runs on the PREDICT pm-AMM until the market closes.</span>
+        </li>
+        <li>
+          <strong>Propose with a bond</strong>
+          <span>A verified juror claims what happened. Unchallenged, it settles and they earn the bounty.</span>
+        </li>
+        <li>
+          <strong>Challenge with the same bond</strong>
+          <span>Anyone verified who thinks the claim is wrong sends it to the jury.</span>
+        </li>
+        <li>
+          <strong>A human jury decides</strong>
+          <span>One person, one seat. Holding YES or NO in your juror wallet bars you from voting. The wrong side loses its bond.</span>
+        </li>
+      </ol>
+
       <MarketsDocket />
     </div>
   );

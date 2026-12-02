@@ -2,28 +2,21 @@
 import type { MetaView } from "@/lib/verdict";
 import { fmtCents, fmtDuration } from "@/lib/format";
 import { useNow } from "@/hooks/useClock";
-import { phaseDeadline, phaseOf, sideLabel, type Phase } from "@/lib/phase";
+import { PHASE_INFO, phaseDeadline, phaseOf, sideLabel } from "@/lib/phase";
 
+/** Phase chip: white when someone must act, side colour once resolved. */
 export function StatusBadge({ meta }: { meta: MetaView }) {
   const now = useNow();
-  switch (meta.status) {
-    case "open":
-      return now < meta.endTs ? (
-        <span className="badge badge-open">Trading</span>
-      ) : (
-        <span className="badge badge-proposed">Ended · awaiting outcome</span>
-      );
-    case "proposed":
-      return <span className="badge badge-proposed">Proposed</span>;
-    case "disputed":
-      return <span className="badge badge-disputed">Disputed</span>;
-    default:
-      return (
-        <span className={`badge badge-resolved-${meta.finalOutcome}`}>
-          Resolved {sideLabel(meta.finalOutcome)}
-        </span>
-      );
-  }
+  const phase = phaseOf(meta, now);
+  if (phase === "resolved")
+    return (
+      <span className={`badge badge-resolved-${meta.finalOutcome}`}>
+        Resolved {sideLabel(meta.finalOutcome)}
+        {meta.disputed ? " · by jury" : ""}
+      </span>
+    );
+  const info = PHASE_INFO[phase];
+  return <span className={`badge badge-${info.tone}`}>{info.label}</span>;
 }
 
 export function PriceMeter({ yes, compact = false }: { yes: number | null; compact?: boolean }) {
@@ -47,26 +40,30 @@ export function PriceMeter({ yes, compact = false }: { yes: number | null; compa
   );
 }
 
-const PHASE_TEXT: Record<Phase, string> = {
-  trading: "Trading ends in",
-  awaiting: "Awaiting a proposed outcome",
-  challenge: "Challenge window",
-  voting: "Jury voting",
-  finalizable: "Ready to finalize",
-  extendable: "No decision, extend the vote",
-  abortable: "No decision, can be aborted",
-  resolved: "Settled",
+const CLOCK_TEXT: Partial<Record<string, string>> = {
+  trading: "until trading closes",
+  challenge: "left to challenge",
+  voting: "left to vote",
 };
 
-/** One-line "what happens next" with a live countdown. */
+/** Countdown (or what happens next) for a docket row. */
 export function PhaseClock({ meta }: { meta: MetaView }) {
   const now = useNow();
   const phase = phaseOf(meta, now);
   const deadline = phaseDeadline(meta, phase);
+  if (phase === "resolved")
+    return (
+      <div className="case-clock">
+        <span className="num" style={{ color: `var(--${meta.finalOutcome})` }}>
+          {sideLabel(meta.finalOutcome)}
+        </span>
+        {meta.disputed ? "by jury vote" : "unchallenged"}
+      </div>
+    );
   return (
     <div className="case-clock">
-      {deadline ? <span className="num">{fmtDuration(deadline - now)}</span> : <span className="num">&nbsp;</span>}
-      {phase === "resolved" ? `Settled ${sideLabel(meta.finalOutcome)}` : PHASE_TEXT[phase]}
+      {deadline ? <span className="num">{fmtDuration(deadline - now)}</span> : null}
+      {deadline ? CLOCK_TEXT[phase] : PHASE_INFO[phase].next}
     </div>
   );
 }
@@ -78,4 +75,8 @@ export function Countdown({ to }: { to: number }) {
 
 export function Skeleton({ w = "100%", h = 18 }: { w?: string | number; h?: number }) {
   return <div className="skeleton" style={{ width: w, height: h }} />;
+}
+
+export function SideTag({ side }: { side: "yes" | "no" }) {
+  return <strong className={`side-${side}`}>{sideLabel(side)}</strong>;
 }

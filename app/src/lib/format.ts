@@ -67,3 +67,10 @@ export function utf8Len(s: string): number {
 export function fmtBondRule(rules: { minBond: BN; maxBond: BN; bondBps: number }): string {
   return `${(rules.bondBps / 100).toLocaleString("en-US")}% of the pool, between ${fmtUsdc(rules.minBond, 0)} and ${fmtUsdc(rules.maxBond, 0)} mUSDC`;
 }
+
+/** Parse a user-typed amount; accepts a decimal comma ("1,5"). NaN when not a number. */
+export function parseAmount(input: string): number {
+  const t = input.trim().replace(/\s/g, "").replace(",", ".");
+  if (t === "" || t === "." || !/^\d*\.?\d*$/.test(t)) return NaN;
+  return Number(t);
+}

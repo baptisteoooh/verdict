@@ -5,7 +5,7 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { buildFundBounty, type MetaView } from "@/lib/verdict";
 import { useTx } from "@/components/TxProvider";
 import type { Balances } from "@/hooks/useVerdict";
-import { fmtUsdc } from "@/lib/format";
+import { fmtUsdc, parseAmount } from "@/lib/format";
 import { MUSDC_MINT } from "@/lib/constants";
 
 /**
@@ -33,7 +33,7 @@ export function BountyPanel({
   const paidToJurors = meta.disputed && meta.jurorPool.gt(meta.bondAmount.sub(meta.bondAmount.divn(2)));
 
   async function fund() {
-    const value = Number(amount);
+    const value = parseAmount(amount);
     if (!Number.isFinite(value) || value <= 0) return notify("error", "Enter an amount", "The bounty top-up must be above 0 mUSDC.");
     const raw = new BN(Math.round(value * 1e6));
     if (usdc !== undefined && BigInt(raw.toString()) > usdc) {

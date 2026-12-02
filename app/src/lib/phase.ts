@@ -65,3 +65,18 @@ export function phaseRank(p: Phase): number {
     resolved: 5,
   }[p];
 }
+
+/** One vocabulary for the badge, the clock, the timeline and the jury queue. */
+export const PHASE_INFO: Record<Phase, { label: string; tone: "trading" | "action" | "jury" | "stalled" | "done"; next: string }> = {
+  trading: { label: "Trading", tone: "trading", next: "Closes in" },
+  awaiting: { label: "Needs a proposal", tone: "action", next: "Any juror can propose the outcome" },
+  challenge: { label: "Open to challenge", tone: "action", next: "Stands in" },
+  voting: { label: "Jury voting", tone: "jury", next: "Vote closes in" },
+  finalizable: { label: "Ready to settle", tone: "action", next: "Anyone can settle it" },
+  extendable: { label: "No decision yet", tone: "stalled", next: "Anyone can extend the vote" },
+  abortable: { label: "Stalled", tone: "stalled", next: "Anyone can end this dispute" },
+  resolved: { label: "Resolved", tone: "done", next: "Resolved" },
+};
+
+/** Phases where someone has to act for the market to move on. */
+export const needsAction = (p: Phase) => p !== "trading" && p !== "resolved";
