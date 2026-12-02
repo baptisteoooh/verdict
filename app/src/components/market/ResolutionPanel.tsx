@@ -27,7 +27,7 @@ import { useNow } from "@/hooks/useClock";
 import { usePoll } from "@/hooks/usePoll";
 import { useJuror, type Balances } from "@/hooks/useVerdict";
 import { phaseOf, sideLabel } from "@/lib/phase";
-import { fmtAmount, fmtBondRule, fmtDate, fmtDuration, fmtUsdc } from "@/lib/format";
+import { fmtAmount, fmtBondRule, fmtDate, fmtDuration, fmtUsdc, fmtUsdcExact } from "@/lib/format";
 import { whoIs } from "@/lib/demo/personas";
 import { DemoWalletAdapter } from "@/lib/demo/DemoWalletAdapter";
 import { MUSDC_MINT } from "@/lib/constants";
@@ -203,7 +203,10 @@ export function ResolutionPanel({
           {bond} mUSDC bond. It stands unless challenged in the next <Countdown to={meta.proposalTs + meta.livenessSecs} />.
         </p>
         {mine ? (
-          <p className="callout">You made this proposal. Your bond comes back when it’s finalized.</p>
+          <p className="callout">
+            You made this proposal. If nobody challenges it, your bond comes back when it’s finalized; if it is
+            challenged, the jury decides who keeps both bonds.
+          </p>
         ) : notJuror ? (
           <JurorGate demo={demo} />
         ) : (
@@ -345,7 +348,7 @@ export function ResolutionPanel({
         ) : null}
         {canClaimJuror && (
           <button className="btn btn-quiet btn-block" style={{ marginTop: 10 }} disabled={!!busy} onClick={claimJuror}>
-            Claim {fmtUsdc(share)} mUSDC juror reward
+            Claim {fmtUsdcExact(share)} mUSDC juror reward
           </button>
         )}
         {myVote?.claimed && <p className="small muted">Juror reward claimed.</p>}

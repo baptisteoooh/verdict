@@ -2,6 +2,7 @@ import { Connection, Keypair, PublicKey, Transaction } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { MUSDC_MINT } from "@/lib/constants";
 import { jurorPda } from "@/lib/pda";
+import { describeError } from "@/lib/errors";
 import { sendPartiallySigned, type SignerWallet } from "@/lib/tx";
 import { PERSONAS, personaKeypair, type Persona } from "./personas";
 
@@ -145,7 +146,7 @@ export async function ensurePersonasReady(
       const signature = await registerDemoJuror(connection, kp);
       onEvent({ kind: "registered", persona, signature });
     } catch (e) {
-      onEvent({ kind: "error", persona, message: e instanceof Error ? e.message : String(e) });
+      onEvent({ kind: "error", persona, message: describeError(e) });
       if (e instanceof RegistrationUnavailableError) return;
     }
   }

@@ -108,7 +108,9 @@ export function DemoBar({ balances }: { balances: Balances | undefined }) {
             "Demo mode: World ID verification simulated. Every persona can now propose, challenge and vote.",
           );
         }
-        if (errors.length) notify("error", "Some demo personas aren't jurors yet", errors.join(" "));
+        if (errors.length) {
+          notify("error", "Some demo personas aren't jurors yet", `${errors.join(" ")} Reload the page to retry.`);
+        }
       })
       .finally(() => {
         setOnboarding(null);

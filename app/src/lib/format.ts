@@ -12,6 +12,11 @@ export function fmtUsdc(raw: BN | bigint | number | string, digits = 2): string 
   });
 }
 
+/** Exact amount (up to 6 decimals, never rounded up): for payouts the user is about to receive. */
+export function fmtUsdcExact(raw: BN | bigint | number | string): string {
+  return toNum(raw).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+}
+
 export function fmtAmount(value: number, digits = 2): string {
   return value.toLocaleString("en-US", {
     minimumFractionDigits: digits,

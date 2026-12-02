@@ -110,5 +110,8 @@ export function describeError(err: unknown): string {
   if (/429|Too many requests/i.test(all)) {
     return "The RPC is rate limiting requests. Wait a few seconds and retry.";
   }
+  if (/\b50[234]\b|Bad Gateway|Service Unavailable|Gateway Timeout|upstream error/i.test(all)) {
+    return "The devnet RPC is temporarily unavailable. Wait a few seconds and retry.";
+  }
   return raw.length > 220 ? `${raw.slice(0, 220)}…` : raw;
 }

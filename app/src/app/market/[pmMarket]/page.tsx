@@ -136,7 +136,7 @@ export default function MarketPage() {
               <h2 className="panel-title">Your position</h2>
               {yesBal === 0 && noBal === 0 ? (
                 <p className="muted small" style={{ margin: 0 }}>
-                  {meta.proposer.equals(publicKey) || meta.challenger.equals(publicKey)
+                  {meta.status === "resolved" || meta.proposer.equals(publicKey) || meta.challenger.equals(publicKey)
                     ? "You hold no YES or NO tokens here."
                     : "You hold no YES or NO tokens here, so the on-chain conflict check (which only looks at your own YES/NO token accounts) won’t bar you from this market’s jury."}
                 </p>

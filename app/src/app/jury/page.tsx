@@ -20,7 +20,7 @@ import {
 } from "@/lib/verdict";
 import { sendPartiallySigned } from "@/lib/tx";
 import { phaseOf, sideLabel } from "@/lib/phase";
-import { fmtAmount, fmtBondRule, fmtDate, fmtUsdc } from "@/lib/format";
+import { fmtAmount, fmtBondRule, fmtDate, fmtUsdcExact } from "@/lib/format";
 import { Countdown, StatusBadge } from "@/components/ui";
 import { Gavel } from "@/components/Gavel";
 import type { RegisterResponse } from "@/components/jury/WorldIdButton";
@@ -370,7 +370,7 @@ export default function JuryPage() {
                       <div>
                         {claimable ? (
                           <button className="btn btn-brass" disabled={!!busy} onClick={() => claim(meta)}>
-                            Claim {fmtUsdc(jurorShare(meta))} mUSDC
+                            Claim {fmtUsdcExact(jurorShare(meta))} mUSDC
                           </button>
                         ) : v.claimed ? (
                           <span className="small muted">Reward claimed</span>
