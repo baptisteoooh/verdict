@@ -36,3 +36,6 @@ pub const MAX_WINDOW_SECS: i64 = 30 * 24 * 3600;
 pub const MAX_EXTENSIONS_CAP: u8 = 5;
 /// Max bytes of World ID proof published on-chain at juror registration.
 pub const MAX_PROOF_LEN: usize = 512;
+/// Share of each bond kept (and added to the bounty) when a dispute is aborted, so that forcing
+/// "no decision" over and over is never free.
+pub const ABORT_PENALTY_BPS: u64 = 2_000;

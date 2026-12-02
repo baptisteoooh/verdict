@@ -111,7 +111,9 @@ pub fn handle_propose(ctx: Context<Propose>, outcome: Outcome) -> Result<()> {
         let meta = &ctx.accounts.market_meta;
         require!(meta.status == MarketStatus::Open, VerdictError::WrongStatus);
         require!(now >= meta.end_ts, VerdictError::MarketNotEnded);
-        compute_bond(meta, ctx.accounts.pm_vault.amount)?
+        // After an aborted dispute the next bond at least doubles: stalling gets expensive fast.
+        let floor = meta.bond_amount.saturating_mul(2);
+        compute_bond(meta, ctx.accounts.pm_vault.amount)?.max(floor)
     };
 
     deposit(
@@ -197,7 +199,7 @@ pub struct Finalize<'info> {
     pub market_meta: Box<Account<'info, MarketMeta>>,
     #[account(mut, seeds = [ESCROW_SEED, market_meta.key().as_ref()], bump = market_meta.escrow_bump)]
     pub escrow: Box<Account<'info, TokenAccount>>,
-    /// Receives the winning party's bond (+ bounty if undisputed). Must belong to the winner.
+    /// Receives the winning party's bond payout plus the bounty. Must belong to the winner.
     #[account(mut, token::mint = escrow.mint)]
     pub winner_token: Box<Account<'info, TokenAccount>>,
     /// CHECK: seeds-checked per-market authority PDA; signs the pm-AMM resolve and the fee sweep.
@@ -296,12 +298,11 @@ pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
         &[auth_seeds],
     )?;
 
-    // Undisputed: the honest proposer earns the bounty. Disputed: jurors do.
-    let (winner_payout, juror_pool) = if disputed {
-        (bond_payout, bond_pool.checked_add(bounty).ok_or(VerdictError::MathOverflow)?)
-    } else {
-        (bond_payout.checked_add(bounty).ok_or(VerdictError::MathOverflow)?, 0)
-    };
+    // The bounty always goes to whoever was right (proposer, or the challenger who caught a lie).
+    // Paying it to jurors instead would let a challenger with allied jurors profit from attacking
+    // an honest proposal. Majority jurors share the other half of the loser's bond.
+    let winner_payout = bond_payout.checked_add(bounty).ok_or(VerdictError::MathOverflow)?;
+    let juror_pool = bond_pool;
 
     pay_from_escrow(
         &ctx.accounts.market_meta,
@@ -351,7 +352,7 @@ pub struct AbortDispute<'info> {
 }
 
 /// A dispute that never reached a decision after all extensions: refund both
-/// bonds and reopen the market for a fresh proposal (new voting round).
+/// bonds minus a penalty that grows the bounty, and reopen the market for a fresh proposal (new voting round).
 pub fn handle_abort_dispute(ctx: Context<AbortDispute>) -> Result<()> {
     let now = Clock::get()?.unix_timestamp;
     let meta = &ctx.accounts.market_meta;
@@ -368,8 +369,10 @@ pub fn handle_abort_dispute(ctx: Context<AbortDispute>) -> Result<()> {
         VerdictError::BadTokenOwner
     );
     let bond = meta.bond_amount;
-    pay_from_escrow(meta, &ctx.accounts.escrow, &ctx.accounts.proposer_token, &ctx.accounts.token_program, bond)?;
-    pay_from_escrow(meta, &ctx.accounts.escrow, &ctx.accounts.challenger_token, &ctx.accounts.token_program, bond)?;
+    let penalty = (bond as u128 * ABORT_PENALTY_BPS as u128 / 10_000) as u64;
+    let refund = bond - penalty;
+    pay_from_escrow(meta, &ctx.accounts.escrow, &ctx.accounts.proposer_token, &ctx.accounts.token_program, refund)?;
+    pay_from_escrow(meta, &ctx.accounts.escrow, &ctx.accounts.challenger_token, &ctx.accounts.token_program, refund)?;
 
     let meta_key = ctx.accounts.market_meta.key();
     let meta = &mut ctx.accounts.market_meta;
@@ -380,8 +383,14 @@ pub fn handle_abort_dispute(ctx: Context<AbortDispute>) -> Result<()> {
         votes_no: meta.votes_no,
     });
     meta.status = MarketStatus::Open;
-    meta.round = meta.round.checked_add(1).ok_or(VerdictError::MathOverflow)?;
-    meta.bond_amount = 0;
+    // Both penalties stay in escrow and grow the bounty for whoever is eventually proven right.
+    meta.bounty = meta
+        .bounty
+        .checked_add(penalty.checked_mul(2).ok_or(VerdictError::MathOverflow)?)
+        .ok_or(VerdictError::MathOverflow)?;
+    // Wrapping keeps the market alive forever (a checked add would freeze it at round 255).
+    meta.round = meta.round.wrapping_add(1);
+    // Kept as the floor for the next proposal's bond (see `handle_propose`).
     meta.proposer = Pubkey::default();
     meta.challenger = Pubkey::default();
     meta.proposal_ts = 0;

@@ -584,7 +584,7 @@ fn dispute_goes_to_quorum_jury_with_conflict_and_timing_guards() {
     assert!(register_juror_with(&mut env, &sybil, [1; 32], &attester).is_err(), "nullifier reuse blocked");
     let fake = Keypair::new();
     assert_err(register_juror_with(&mut env, &sybil, [200; 32], &fake), VerdictError::BadAttester);
-    // Just-in-time juror registered after the proposal can't vote.
+    // Just-in-time juror registered after trading closed can't vote.
     let jit = juror(&mut env, 0);
     assert_err(vote(&mut env, &m, &jit, Outcome::No), VerdictError::RegisteredTooLate);
     // Parties are registered jurors but still can't vote.
@@ -610,12 +610,12 @@ fn dispute_goes_to_quorum_jury_with_conflict_and_timing_guards() {
     assert_eq!(mm.final_outcome, Outcome::No);
     assert_eq!(mm.majority_votes, 2);
 
-    // Honest challenger: own bond + half the liar's. Liar loses the bond.
-    assert_eq!(usdc_of(&env, &honest), 100 * USDC + MIN_BOND / 2);
+    // Honest challenger: own bond + half the liar's + the bounty. Liar loses the bond.
+    assert_eq!(usdc_of(&env, &honest), 100 * USDC + MIN_BOND / 2 + 9 * USDC);
     assert_eq!(usdc_of(&env, &liar), 100 * USDC - MIN_BOND);
 
-    // Majority jurors split the other half + the bounty.
-    let share = (MIN_BOND - MIN_BOND / 2 + 9 * USDC) / 2;
+    // Majority jurors split the other half of the liar's bond.
+    let share = (MIN_BOND - MIN_BOND / 2) / 2;
     claim(&mut env, &m, &jurors[0]).expect("claim");
     assert_err(claim(&mut env, &m, &jurors[0]), VerdictError::AlreadyClaimed);
     claim(&mut env, &m, &jurors[1]).expect("claim");
@@ -675,18 +675,69 @@ fn no_quorum_extends_then_aborts_and_reopens_for_a_new_round() {
     let mm = meta(&env, &m);
     assert_eq!(mm.status, MarketStatus::Open);
     assert_eq!(mm.round, 1);
-    assert_eq!(usdc_of(&env, &a), 100 * USDC);
-    assert_eq!(usdc_of(&env, &b), 100 * USDC);
+    // 20% of each bond is kept and grows the bounty: stalling is never free.
+    let penalty = MIN_BOND / 5;
+    assert_eq!(usdc_of(&env, &a), 100 * USDC - penalty);
+    assert_eq!(usdc_of(&env, &b), 100 * USDC - penalty);
+    assert_eq!(mm.bounty, 2 * penalty);
     assert!(!pm_resolved(&env, &m).0);
 
-    // New round: same jurors can vote again; now decided.
+    // New round: the bond doubles; same jurors can vote again; now decided.
     propose(&mut env, &m, &a, Outcome::No).unwrap();
+    assert_eq!(meta(&env, &m).bond_amount, 2 * MIN_BOND, "bond escalates after an abort");
     challenge(&mut env, &m, &b).unwrap();
     vote(&mut env, &m, &j1, Outcome::No).expect("vote again in round 1");
     vote(&mut env, &m, &j2, Outcome::No).unwrap();
     warp(&mut env, VOTE_SECS + 1);
     finalize(&mut env, &m, &creator, &a.pubkey()).expect("decided");
     assert_eq!(pm_resolved(&env, &m).1, 2);
+    // Proposer was right: bond back + half of the challenger's + the accumulated penalties.
+    assert_eq!(usdc_of(&env, &a), 100 * USDC - penalty + MIN_BOND + 2 * penalty);
+}
+
+#[test]
+fn challenging_an_honest_proposal_with_allied_jurors_does_not_pay() {
+    // Attack: challenge a correct proposal; allied jurors vote truthfully to collect the bounty.
+    let mut env = setup();
+    let creator = user(&mut env, 1_000 * USDC);
+    let honest = juror(&mut env, 100 * USDC);
+    let attacker = juror(&mut env, 100 * USDC);
+    let allies: Vec<Keypair> = (0..2).map(|_| juror(&mut env, 0)).collect();
+    let m = create_market(&mut env, &creator, 5151, 400).unwrap();
+    fund_bounty(&mut env, &m, &creator, 500 * USDC).unwrap();
+    warp(&mut env, 401);
+    propose(&mut env, &m, &honest, Outcome::Yes).unwrap();
+    challenge(&mut env, &m, &attacker).unwrap();
+    vote(&mut env, &m, &allies[0], Outcome::Yes).unwrap();
+    vote(&mut env, &m, &allies[1], Outcome::Yes).unwrap();
+    warp(&mut env, VOTE_SECS + 1);
+    finalize(&mut env, &m, &creator, &honest.pubkey()).unwrap();
+    claim(&mut env, &m, &allies[0]).unwrap();
+    claim(&mut env, &m, &allies[1]).unwrap();
+    let attacker_side = usdc_of(&env, &attacker) + usdc_of(&env, &allies[0]) + usdc_of(&env, &allies[1]);
+    assert!(attacker_side < 100 * USDC, "attack must lose money, side ends with {attacker_side}");
+    assert_eq!(usdc_of(&env, &honest), 100 * USDC + MIN_BOND / 2 + 500 * USDC);
+}
+
+#[test]
+fn jurors_registered_after_trading_closed_cannot_vote_even_after_an_abort() {
+    let mut env = setup();
+    let creator = user(&mut env, 0);
+    let a = juror(&mut env, 100 * USDC);
+    let b = juror(&mut env, 100 * USDC);
+    let m = create_market(&mut env, &creator, 6262, 360).unwrap();
+    warp(&mut env, 361);
+    let late = juror(&mut env, 0); // registered after end_ts, before any proposal
+    propose(&mut env, &m, &a, Outcome::Yes).unwrap();
+    challenge(&mut env, &m, &b).unwrap();
+    assert_err(vote(&mut env, &m, &late, Outcome::Yes), VerdictError::RegisteredTooLate);
+    warp(&mut env, VOTE_SECS + 1);
+    finalize(&mut env, &m, &creator, &a.pubkey()).unwrap(); // extend
+    warp(&mut env, VOTE_SECS + 1);
+    abort(&mut env, &m, &creator, &a.pubkey(), &b.pubkey()).unwrap();
+    propose(&mut env, &m, &a, Outcome::Yes).unwrap();
+    challenge(&mut env, &m, &b).unwrap();
+    assert_err(vote(&mut env, &m, &late, Outcome::Yes), VerdictError::RegisteredTooLate);
 }
 
 #[test]

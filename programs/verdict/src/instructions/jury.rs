@@ -127,9 +127,10 @@ pub fn handle_vote(ctx: Context<CastVote>, outcome: Outcome) -> Result<()> {
         voter != meta.proposer && voter != meta.challenger,
         VerdictError::PartyCannotVote
     );
-    // No just-in-time jurors: only humans registered before the proposal can judge it.
+    // No just-in-time jurors: only humans registered before trading closed can judge the market
+    // (stronger than "before the proposal", which an aborted dispute would reset).
     require!(
-        ctx.accounts.juror.registered_ts < meta.proposal_ts,
+        ctx.accounts.juror.registered_ts < meta.end_ts,
         VerdictError::RegisteredTooLate
     );
 

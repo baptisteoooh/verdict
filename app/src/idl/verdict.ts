@@ -610,7 +610,7 @@ export type Verdict = {
         {
           "name": "winnerToken",
           "docs": [
-            "Receives the winning party's bond (+ bounty if undisputed). Must belong to the winner."
+            "Receives the winning party's bond payout plus the bounty. Must belong to the winner."
           ],
           "writable": true
         },
