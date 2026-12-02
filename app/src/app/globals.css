@@ -350,9 +350,9 @@ p {
   border-color: var(--line-strong);
 }
 .persona[aria-pressed="true"] {
-  background: var(--primary);
-  color: var(--primary-ink);
-  border-color: var(--primary);
+  background: var(--bg-3);
+  color: var(--text);
+  border-color: var(--text);
   font-weight: 600;
 }
 .demo-status {
@@ -740,9 +740,8 @@ p {
 
 .skeleton {
   border-radius: var(--r-sm);
-  background: linear-gradient(90deg, var(--bg-2), var(--bg-3), var(--bg-2));
-  background-size: 200% 100%;
-  animation: shimmer 1.4s ease-in-out infinite;
+  background: var(--bg-2);
+  animation: pulse 1.4s ease-in-out infinite;
 }
 @keyframes shimmer {
   to {
@@ -1451,7 +1450,6 @@ a.case-row:hover {
 .track li.current .dot {
   border-color: var(--text);
   background: var(--bg-1);
-  box-shadow: 0 0 0 4px rgba(244, 244, 245, 0.12);
 }
 .track .t-name {
   display: block;
@@ -1829,5 +1827,11 @@ a.case-row:hover {
   }
   .market-head.is-resolved h1 {
     font-size: 26px;
+  }
+}
+
+@keyframes pulse {
+  50% {
+    background: var(--bg-3);
   }
 }
