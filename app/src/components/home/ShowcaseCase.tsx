@@ -8,7 +8,7 @@ import { RulingRecord } from "@/components/market/Ruling";
 import { Skeleton } from "@/components/ui";
 
 /** A real dispute settled by the jury on devnet, read live from the chain. */
-const SHOWCASE = process.env.NEXT_PUBLIC_SHOWCASE_MARKET ?? "ELoPWAoMk5hZbiMnqdyEfVrYgZyzXqL3hg69hvkTsMe6";
+const SHOWCASE = process.env.NEXT_PUBLIC_SHOWCASE_MARKET ?? "GW2QnCHLgYahZ4Y1zF867SgfrpocLDDBH7WWfhur2a7e";
 
 export function ShowcaseCase() {
   const key = useMemo(() => {

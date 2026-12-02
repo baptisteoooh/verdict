@@ -129,7 +129,7 @@ p {
 }
 .mono {
   font-family: var(--font-mono);
-  font-size: 0.86em;
+  font-size: max(0.9em, 11.5px);
   letter-spacing: -0.01em;
 }
 
@@ -166,11 +166,9 @@ p {
 
 /* ------------------------------------------------------------------ header */
 .site-header {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 40;
-  background: rgba(11, 12, 14, 0.92);
-  backdrop-filter: saturate(140%) blur(10px);
+  background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
 .header-row {
@@ -381,7 +379,8 @@ p {
 
 .guide {
   border-top: 1px solid var(--line);
-  padding: 16px 0 18px;
+  padding-top: 16px;
+  padding-bottom: 18px;
 }
 .guide-head {
   display: flex;
@@ -1114,28 +1113,19 @@ details > summary {
 
 .ruling {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
-  border-radius: var(--r-md);
-  padding: 16px 18px;
-  border: 1px solid;
+  padding: 18px 0 16px;
+  border-top: 1px solid var(--line-2);
   animation: settle 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-.ruling.yes {
-  background: var(--yes-tint);
-  border-color: rgba(107, 151, 255, 0.5);
-}
-.ruling.no {
-  background: var(--no-tint);
-  border-color: rgba(255, 143, 69, 0.5);
 }
 .ruling-k {
   font-size: 12.5px;
   color: var(--text-2);
 }
 .ruling-v {
-  font-size: 34px;
+  font-size: 40px;
   font-weight: 500;
   letter-spacing: -0.03em;
   line-height: 1;
