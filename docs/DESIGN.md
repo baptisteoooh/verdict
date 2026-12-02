@@ -1,32 +1,60 @@
-# Verdict — design (v0, 02/12/2026)
+# Verdict — design notes (v2)
 
-**Pitch :** des marchés de prédiction dont on peut faire confiance au résultat. Verdict remplace « l'admin qui décide » par une résolution optimiste avec caution, et en cas de litige un jury d'humains uniques (World ID) dont les détenteurs de positions sont exclus. Construit sur le pm-AMM de PREDICT (devnet).
+**Pitch:** prediction markets whose outcome you can trust. Verdict replaces "the admin decides" with
+bonded optimistic resolution and, when contested, a jury of unique humans (World ID) who are barred from
+judging markets they hold a position in. Built on PREDICT's pm-AMM (devnet).
 
-## Pourquoi
-- Résolution = douleur n°1 des marchés de prédiction (litiges Polymarket/UMA, votants en conflit d'intérêts).
-- pm-AMM : résolution par une autorité unique, « oracle/dispute » listé comme problème ouvert par l'équipe.
-- Solana : cautions, votes et paiements on-chain quasi gratuits ; CPI direct dans pm-AMM.
+## Why
+- Resolution is the main pain point of prediction markets (Polymarket/UMA disputes, voters with
+  positions in the markets they decide).
+- pm-AMM resolves through a single authority; the pm-AMM team lists "oracle/dispute" as an open problem.
+- Solana: bonds, votes and payouts on-chain for fractions of a cent; direct CPI into pm-AMM.
 
-## Flux
-1. **Créer** : l'utilisateur crée un marché via Verdict. Verdict fait un CPI `initialize_market` pm-AMM avec comme `authority` le PDA `["authority"]` (PDA sans données, financé en SOL, pour pouvoir payer le rent).
-2. **Trader** : directement sur pm-AMM (SDK `@pm-amm/sdk`).
-3. **Proposer** (après `end_ts`) : n'importe qui propose YES/NO en déposant une caution (mUSDC). Fenêtre de contestation (liveness).
-4. **Pas de contestation** → `finalize` : CPI `resolve_market`, caution rendue.
-5. **Contestation** : caution égale → litige, fenêtre de vote.
-6. **Vote** : jurés enregistrés (World ID, 1 humain = 1 juré). Un juré qui détient des tokens YES/NO du marché (ATA passées en compte) ne peut pas voter.
-7. **Finalisation du litige** : majorité → CPI `resolve_market`. Caution du perdant → gagnant + jurés de la majorité.
+## Accounts
+| Account | Seeds | Role |
+|---|---|---|
+| `Config` | `["config"]` | admin, attester, collateral mint, bond/window/quorum parameters (bounded) |
+| market authority | `["authority", pm_market]` | data-less PDA, pm-AMM `authority` of one market; signs `initialize_market`, `resolve_market`, fee sweep |
+| fee account | ATA(authority, mUSDC) | receives pm-AMM's 1% creator fee on every swap |
+| `MarketMeta` | `["meta", pm_market]` | question, rules, snapshot of config, resolution state, round |
+| escrow | `["escrow", meta]` | bonds + bounty, owned by `MarketMeta` |
+| `Nullifier` | `["nullifier", hash]` | one per World ID human |
+| `Juror` | `["juror", wallet]` | registered human, `registered_ts` |
+| `Vote` | `["vote", meta, round, juror]` | one vote per juror per round |
 
-## Composants
-- `programs/verdict` (Anchor 1.x) : Config, MarketMeta, Proposal/Dispute, Juror (PDA par nullifier World ID), Vote.
-- `app/` : Next.js + wallet adapter (web3.js v1, imposé par le SDK pm-AMM) ; pages marchés, marché (trade + timeline de résolution), jurés.
-- API `app/api/worldid` : vérifie la preuve World ID (API cloud) et co-signe `register_juror` avec la clé « attester » (côté serveur).
-- RPC : OrbitFlare devnet (proxy serveur pour la clé), fallback RPC public.
+Parameters are snapshotted into each market at creation, so `update_config` cannot change the rules of
+a live market. `initialize_config` can only be called by the program's upgrade authority.
 
-## Hypothèses à vérifier tôt
-- pm-AMM `resolve_market` exige signer == market.authority et `end_ts` dépassé.
-- `initialize_market` via CPI avec un PDA payeur (system-owned, sans données).
-- World ID : app staging + simulateur pour la démo ; vérification off-chain + attestation co-signée (pas de vérif ZK on-chain).
+## Flow
+1. **Create**: Verdict CPIs pm-AMM `initialize_market` with the per-market authority PDA (funded by the
+   creator for pm-AMM's rent) and creates the fee account.
+2. **Trade**: directly on pm-AMM (`@pm-amm/sdk`).
+3. **Propose** (after `end_ts`): a registered juror posts `bond = clamp(pool × bond_bps, min, max)`,
+   read from the pm-AMM vault at proposal time.
+4. **No challenge** → `finalize`: sweep fees into the bounty, CPI `resolve_market`, proposer receives
+   bond + bounty.
+5. **Challenge**: another registered juror posts the same bond → dispute, voting window.
+6. **Vote**: registered before the proposal, not a party, no YES/NO tokens in own ATAs.
+7. **Finalize the dispute**: quorum `min_votes` + strict majority → resolve; winner gets bond + ½ of
+   the loser's bond; majority jurors split the rest + bounty (`claim_juror_reward`).
+   No quorum / tie → extend (≤ `max_extensions`) → then `abort_dispute`: refund both bonds, reopen,
+   `round += 1`.
 
-## Limites assumées (à dire dans le README)
-- Exclusion des détenteurs vérifiée sur les ATA du wallet du juré seulement (World ID empêche le multi-jurés, pas les positions sur un autre wallet).
-- Attester World ID centralisé (clé serveur) pour la v1.
+## Components
+- `programs/verdict` (Anchor 1.2): instructions above; LiteSVM tests against the real pm-AMM and
+  Metaplex binaries.
+- `app/`: Next.js + wallet adapter (web3.js v1, required by the pm-AMM SDK); market list, market page
+  (trade + resolution timeline), jury page, demo personas.
+- `app/api/juror/register`: verifies the World ID proof (cloud API) and co-signs `register_juror` with
+  the attester key (server side). Mock mode for demos.
+- RPC: OrbitFlare devnet through a server proxy (the key never reaches the browser), method allowlist.
+
+## Assumed limitations
+- The conflict check only covers the juror's own ATAs (World ID prevents multiple juror wallets per
+  human, not positions held from another wallet).
+- Centralized World ID attester (server key); the proof is published in an event for auditability.
+- Votes are public (no commit–reveal yet), so later jurors can follow earlier ones.
+
+## Roadmap
+Commit–reveal voting, juror staking with slashing for minority/no-show jurors, on-chain World ID proof
+verification, appeal rounds with larger juries, Verdict as a resolver for markets created elsewhere.

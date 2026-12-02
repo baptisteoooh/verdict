@@ -22,28 +22,42 @@ as an open problem.
 ## How Verdict works
 
 ```
- create ──► trade on pm-AMM ──► market ends ──► propose outcome (+bond)
+ create ──► trade on pm-AMM ──► market ends ──► verified human proposes (+bond ∝ pool)
                                                      │
                               no challenge in window │ challenged (+equal bond)
                                                      ▼
-                         finalize ◄── jury vote (World ID humans, no position allowed)
-                             │
-                  pm-AMM market resolved through Verdict's PDA
+                         finalize ◄── jury vote: quorum of World ID humans,
+                             │        registered before the proposal, no position
+                  pm-AMM market resolved through the market's Verdict PDA
 ```
 
-1. **Create** — the market is created *through* Verdict, which CPIs into pm-AMM with a Verdict PDA as
-   the market's resolution authority. Nobody — not even the creator — can resolve it any other way.
-2. **Trade** — YES/NO trading happens on pm-AMM, unchanged.
-3. **Propose** — after expiry, anyone proposes the outcome by posting a bond.
-4. **Challenge** — during the challenge window anyone can post an equal bond to contest it.
-5. **Undisputed** (the common, cheap path) — the proposal finalizes, the bond is returned.
-6. **Disputed** — registered jurors vote. One human = one juror (World ID nullifier, enforced by a PDA
-   per nullifier). A juror holding YES or NO tokens of that market **cannot vote** (checked on-chain).
-   Parties to the dispute cannot vote.
-7. **Verdict** — the majority outcome resolves the pm-AMM market. The winning party gets its bond back
-   plus half of the loser's; majority jurors split the other half. Ties extend the vote.
+1. **Create** — the market is created *through* Verdict, which CPIs into pm-AMM with a per-market
+   Verdict PDA as the resolution authority. Nobody — not even the creator — can resolve it any other way.
+2. **Trade** — YES/NO trading happens on pm-AMM, unchanged. pm-AMM's 1% creator fee lands in an account
+   owned by that same PDA and is **swept into the market's resolution bounty**: the market pays for its
+   own honest resolution. Anyone can top up the bounty (`fund_bounty`).
+3. **Propose** — after expiry, a verified human proposes the outcome by posting a bond of 1% of the pool
+   (min 10, max 1,000 mUSDC on devnet), so lying on a big market costs more.
+4. **Challenge** — during the challenge window another verified human can post the same bond to contest it.
+5. **Undisputed** (the common, cheap path) — the proposal finalizes; the proposer gets the bond back
+   **plus the bounty**.
+6. **Disputed** — registered jurors vote. One human = one juror (World ID nullifier, one PDA per
+   nullifier). Only jurors registered **before** the proposal can vote, so nobody can spin up jurors
+   after seeing a dispute. A juror holding YES or NO tokens of that market in their wallet **cannot vote**,
+   and neither can the two parties.
+7. **Verdict** — once a quorum is reached with a strict majority, the outcome resolves the pm-AMM market.
+   The winner gets its bond back plus half of the loser's; majority jurors split the other half and the
+   bounty. Without a quorum, or on a tie, voting is extended a bounded number of times; after that the
+   dispute is aborted, both bonds are refunded and the market reopens for a new round.
 
 Lying costs money, telling the truth pays, and the people who decide have nothing riding on the result.
+
+### Why not just UMA / token voting?
+
+Token-weighted voting lets the largest holders decide, and voters can hold positions in the markets they
+judge. Verdict trades capital weight for **one verified human, one vote** and an on-chain conflict check.
+That fits the markets that are hardest to resolve automatically — subjective questions ("Was the
+agreement signed?", "Did the product ship as announced?") where no price feed exists.
 
 ## Why Solana
 
@@ -56,7 +70,10 @@ not by an off-chain committee.
 - **Demo mode**: open the app and pick *Demo wallets* — switch between personas (creator, proposer,
   challenger, jurors) and play the whole story in one browser, funded automatically with devnet SOL and
   test mUSDC. Or connect Phantom / Solflare / Backpack on devnet.
-- Shortest market duration is ~6 minutes; challenge window 2 minutes; jury vote 3 minutes (demo settings).
+- Shortest market duration is ~6 minutes; challenge window 2 minutes; jury vote 3 minutes; quorum
+  2 jurors (demo settings).
+- **In demo mode, World ID verification is simulated** so that judges can play every role in one
+  browser. Real World ID verification is wired in the app and enabled by configuration.
 
 ## Repository
 
@@ -72,14 +89,15 @@ not by an off-chain committee.
 
 | | Address (devnet) |
 |---|---|
-| Verdict program | `HiZzt41prTZDfDNpb4SzkbC7zRiioL3SAKpxieT6agau` |
-| Config | `9Q5iXhEmFh5M8KniT1jo2AKHpAWYiZrzmr47Xwi5ZQnz` |
-| Verdict authority PDA (pm-AMM resolver) | `538e1nzuNEGr3FCQvp49BurubpZwxtgei833yM92NhCg` |
+| Verdict program | `9RxHa1XRtmFbzRuZfdUUgisyDzkNayaqYKJXthdFJ2Po` |
+| Config | `8ZsKQDF5jT2DpAnFoodS6ryiUMBJXNemMVhpAS4HQEE4` |
+| Market authority (pm-AMM resolver) | PDA `["authority", pm_market]`, one per market |
 | pm-AMM program | `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y` |
 | Collateral (pm-AMM devnet mUSDC) | `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ` |
 
-Instructions: `initialize_config`, `update_config`, `create_market`, `propose`, `challenge`, `finalize`,
-`register_juror`, `vote`, `claim_juror_reward`.
+Instructions: `initialize_config` (upgrade authority only), `update_config`, `create_market`,
+`fund_bounty`, `propose`, `challenge`, `finalize`, `abort_dispute`, `register_juror`, `vote`,
+`claim_juror_reward`.
 
 ### Build & test
 
@@ -91,16 +109,20 @@ cargo test -p verdict           # needs pm_amm.so + mpl_token_metadata.so in /ro
 Fixtures: `solana program dump -u devnet GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y pm_amm.so` and the
 same for `metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s`.
 
-## Security notes & known limitations (v1)
+## Security notes & known limitations
+
+An internal adversarial review (on-chain, economics, web API) drove v2; every issue below is either fixed
+and covered by a test, or listed as a limitation.
 
 - **Attester**: World ID proofs are verified off-chain by the app server, which co-signs `register_juror`.
   The attester key can only register jurors (one per nullifier); it cannot move funds or resolve markets.
+  Each registration publishes the verified proof in an on-chain event so it can be audited.
   Next step: on-chain proof verification.
-- **Conflict-of-interest check** covers the juror's associated token accounts for the market's YES/NO
-  mints. A juror could still hold a position from another wallet; World ID prevents one human from
-  registering several juror wallets, not from trading elsewhere. Next step: commit–reveal voting and
-  juror staking with slashing.
-- Plain (non commit–reveal) votes; demo-length windows. Devnet only — not audited.
+- **Conflict-of-interest check is best effort**: it covers the juror's own associated token accounts
+  for the market's YES/NO mints. A juror could still hold a position from another wallet; World ID stops
+  one human from registering several juror wallets, not from trading elsewhere. Next steps: commit–reveal
+  voting and juror staking with slashing.
+- Plain (non commit–reveal) votes; demo-length windows; small quorum on devnet. Devnet only — not audited.
 
 ## Built with
 
