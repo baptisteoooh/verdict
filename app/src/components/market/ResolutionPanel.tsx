@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import BN from "bn.js";
 import { PublicKey } from "@solana/web3.js";
 import {
@@ -129,8 +129,12 @@ export function ResolutionPanel({
   const challenge = () => publicKey && run("Challenge", () => buildChallenge(connection, meta, publicKey));
   const finalize = (label: string) => publicKey && run(label, () => buildFinalize(connection, meta, publicKey));
   const abort = () => publicKey && run("Abort dispute", () => buildAbortDispute(connection, meta, publicKey));
-  const claimWinnings = () =>
-    publicKey && run("Claim winnings", () => buildClaimWinnings(connection, meta.pmMarket, publicKey));
+  const [winningsSig, setWinningsSig] = useState<string | null>(null);
+  const claimWinnings = async () => {
+    if (!publicKey) return;
+    const sig = await run("Claim winnings", () => buildClaimWinnings(connection, meta.pmMarket, publicKey));
+    if (sig) setWinningsSig(sig);
+  };
   const claimJuror = () =>
     publicKey && run("Claim juror reward", () => buildClaimJurorReward(connection, meta, publicKey));
 
@@ -343,6 +347,10 @@ export function ResolutionPanel({
           <button className="btn btn-brass btn-lg btn-block" disabled={!!busy} onClick={claimWinnings}>
             Claim {fmtAmount(winTokens)} mUSDC winnings
           </button>
+        ) : winningsSig ? (
+          <p className="small" style={{ color: `var(--${winSide})` }}>
+            Winnings claimed: the mUSDC is in your wallet.
+          </p>
         ) : loseTokens > 0 ? (
           <p className="muted small">Your {fmtAmount(loseTokens)} {winSide === "yes" ? "NO" : "YES"} tokens didn’t win.</p>
         ) : null}

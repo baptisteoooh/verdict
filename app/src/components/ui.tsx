@@ -5,9 +5,14 @@ import { useNow } from "@/hooks/useClock";
 import { phaseDeadline, phaseOf, sideLabel, type Phase } from "@/lib/phase";
 
 export function StatusBadge({ meta }: { meta: MetaView }) {
+  const now = useNow();
   switch (meta.status) {
     case "open":
-      return <span className="badge badge-open">Open</span>;
+      return now < meta.endTs ? (
+        <span className="badge badge-open">Trading</span>
+      ) : (
+        <span className="badge badge-proposed">Ended · awaiting outcome</span>
+      );
     case "proposed":
       return <span className="badge badge-proposed">Proposed</span>;
     case "disputed":
