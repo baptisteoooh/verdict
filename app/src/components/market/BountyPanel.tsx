@@ -37,7 +37,7 @@ export function BountyPanel({
     if (!Number.isFinite(value) || value <= 0) return notify("error", "Enter an amount", "The bounty top-up must be above 0 mUSDC.");
     const raw = new BN(Math.round(value * 1e6));
     if (usdc !== undefined && BigInt(raw.toString()) > usdc) {
-      return notify("error", "Not enough mUSDC", "Use “Get test mUSDC” first.");
+      return notify("error", "Not enough mUSDC", "Use “Get test mUSDC” in the header (demo wallets: “Top up” in the demo bar).");
     }
     if (!publicKey) return;
     await run("Fund bounty", () => buildFundBounty(connection, meta, publicKey, raw));

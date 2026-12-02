@@ -63,7 +63,7 @@ export default function CreatePage() {
         "Demo wallet: press “Top up” in the demo bar. Otherwise use faucet.solana.com.",
     );
   if (musdcHuman !== null && seedAmount > musdcHuman)
-    problems.push("You don't have enough mUSDC for that seed. Use “Get test mUSDC” first.");
+    problems.push("You don't have enough mUSDC for that seed. Use “Get test mUSDC” in the header (demo wallets: “Top up” in the demo bar).");
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();

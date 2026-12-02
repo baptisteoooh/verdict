@@ -80,7 +80,7 @@ export function describeError(err: unknown): string {
 
   if (code !== null) {
     if (program === "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" || (code === 1 && !program)) {
-      if (code === 1) return "Not enough mUSDC. Use “Get test mUSDC” in the header.";
+      if (code === 1) return "Not enough mUSDC. Use “Get test mUSDC” in the header, or “Top up” in the demo bar.";
     }
     if (program === VERDICT_PROGRAM_ID.toBase58() || (!program && VERDICT_ERRORS.has(code))) {
       const e = VERDICT_ERRORS.get(code);
@@ -89,7 +89,7 @@ export function describeError(err: unknown): string {
     const acct = all.match(/caused by account: (\w+)/)?.[1];
     if (code === 3012 && acct && /juror$/i.test(acct)) return NOT_A_JUROR;
     if (code === 3012 && acct && /collateral|_token$/.test(acct)) {
-      return "You have no mUSDC account yet. Use “Get test mUSDC” in the header.";
+      return "You have no mUSDC account yet. Use “Get test mUSDC” in the header, or “Top up” in the demo bar.";
     }
     if (ANCHOR_FRAMEWORK[code]) return acct ? `${ANCHOR_FRAMEWORK[code]} (${acct})` : ANCHOR_FRAMEWORK[code];
     if (program === PM_AMM_PROGRAM_ID.toBase58() || !program) {
