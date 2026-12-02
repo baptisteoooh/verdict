@@ -6,14 +6,14 @@ pub enum VerdictError {
     Unauthorized,
     #[msg("Attester signature does not match the configured attester")]
     BadAttester,
-    #[msg("Market must last at least 5 minutes")]
+    #[msg("Market must last more than 5 minutes")]
     MarketTooShort,
     #[msg("Question must be 1-64 bytes")]
     InvalidQuestion,
     #[msg("Rules text too long")]
     RulesTooLong,
-    #[msg("Invalid timing parameters")]
-    InvalidTiming,
+    #[msg("Parameter out of bounds")]
+    InvalidParams,
     #[msg("pm-AMM account does not match its expected address")]
     BadPmAmmAccount,
     #[msg("Market has not ended yet")]
@@ -36,12 +36,22 @@ pub enum VerdictError {
     JurorHasPosition,
     #[msg("Token account address does not match the juror's associated account")]
     BadJurorTokenAccount,
+    #[msg("Jurors must register before the outcome was proposed")]
+    RegisteredTooLate,
     #[msg("Token account owner does not match")]
     BadTokenOwner,
     #[msg("This vote did not side with the final outcome")]
     NotInMajority,
     #[msg("Reward already claimed")]
     AlreadyClaimed,
+    #[msg("Dispute has no decision yet: extend it with finalize or abort it")]
+    NoDecision,
+    #[msg("Dispute can still be extended or decided")]
+    CannotAbortYet,
+    #[msg("Only the program upgrade authority can initialize the config")]
+    NotUpgradeAuthority,
+    #[msg("Proof data too long")]
+    ProofTooLong,
     #[msg("Math overflow")]
     MathOverflow,
 }

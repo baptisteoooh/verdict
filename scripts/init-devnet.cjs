@@ -3,6 +3,7 @@
 const fs = require("fs");
 const anchor = require("@anchor-lang/core");
 const { Connection, Keypair, PublicKey, SystemProgram } = require("@solana/web3.js");
+const BPF_UPGRADEABLE = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
 
 const RPC_URL = process.env.RPC_URL || "https://api.devnet.solana.com";
 const MUSDC = new PublicKey("3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ");
@@ -10,9 +11,13 @@ const idl = JSON.parse(fs.readFileSync(process.env.IDL_PATH || "./verdict.json",
 
 const params = {
   attester: new PublicKey(process.env.ATTESTER_PUBKEY),
-  bondAmount: new anchor.BN(Number(process.env.BOND_USDC || 10) * 1e6),
+  minBond: new anchor.BN(Number(process.env.MIN_BOND_USDC || 10) * 1e6),
+  maxBond: new anchor.BN(Number(process.env.MAX_BOND_USDC || 1000) * 1e6),
+  bondBps: Number(process.env.BOND_BPS || 100),
   livenessSecs: new anchor.BN(Number(process.env.LIVENESS_SECS || 120)),
   voteSecs: new anchor.BN(Number(process.env.VOTE_SECS || 180)),
+  minVotes: Number(process.env.MIN_VOTES || 2),
+  maxExtensions: Number(process.env.MAX_EXTENSIONS || 1),
   marketFundingLamports: new anchor.BN(Number(process.env.FUNDING_LAMPORTS || 30_000_000)),
 };
 
@@ -32,7 +37,14 @@ const params = {
   if (!existing) {
     sig = await program.methods
       .initializeConfig(params)
-      .accounts({ admin: admin.publicKey, config, collateralMint: MUSDC, systemProgram: SystemProgram.programId })
+      .accounts({
+        admin: admin.publicKey, // must be the program's upgrade authority
+        config,
+        collateralMint: MUSDC,
+        program: program.programId,
+        programData: PublicKey.findProgramAddressSync([program.programId.toBuffer()], BPF_UPGRADEABLE)[0],
+        systemProgram: SystemProgram.programId,
+      })
       .rpc();
     console.log("config initialized", sig);
   } else {
@@ -45,7 +57,9 @@ const params = {
     admin: c.admin.toBase58(),
     attester: c.attester.toBase58(),
     collateralMint: c.collateralMint.toBase58(),
-    bond: c.bondAmount.toString(),
+    bond: `${c.minBond}..${c.maxBond} (${c.bondBps} bps of pool)`,
+    quorum: c.minVotes,
+    maxExtensions: c.maxExtensions,
     liveness: c.livenessSecs.toString(),
     vote: c.voteSecs.toString(),
     funding: c.marketFundingLamports.toString(),

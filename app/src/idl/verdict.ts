@@ -5,7 +5,7 @@
  * IDL can be found at `target/idl/verdict.json`.
  */
 export type Verdict = {
-  "address": "HiZzt41prTZDfDNpb4SzkbC7zRiioL3SAKpxieT6agau",
+  "address": "9RxHa1XRtmFbzRuZfdUUgisyDzkNayaqYKJXthdFJ2Po",
   "metadata": {
     "name": "verdict",
     "version": "0.1.0",
@@ -13,6 +13,83 @@ export type Verdict = {
     "description": "Created with Anchor"
   },
   "instructions": [
+    {
+      "name": "abortDispute",
+      "discriminator": [
+        80,
+        152,
+        238,
+        116,
+        83,
+        148,
+        180,
+        8
+      ],
+      "accounts": [
+        {
+          "name": "cranker",
+          "signer": true
+        },
+        {
+          "name": "marketMeta",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  101,
+                  116,
+                  97
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "marketMeta.pmMarket",
+                "account": "marketMeta"
+              }
+            ]
+          }
+        },
+        {
+          "name": "escrow",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  115,
+                  99,
+                  114,
+                  111,
+                  119
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "marketMeta"
+              }
+            ]
+          }
+        },
+        {
+          "name": "proposerToken",
+          "writable": true
+        },
+        {
+          "name": "challengerToken",
+          "writable": true
+        },
+        {
+          "name": "tokenProgram",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": []
+    },
     {
       "name": "challenge",
       "discriminator": [
@@ -30,6 +107,27 @@ export type Verdict = {
           "name": "challenger",
           "writable": true,
           "signer": true
+        },
+        {
+          "name": "challengerJuror",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  106,
+                  117,
+                  114,
+                  111,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "challenger"
+              }
+            ]
+          }
         },
         {
           "name": "marketMeta",
@@ -127,28 +225,7 @@ export type Verdict = {
         },
         {
           "name": "vote",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  118,
-                  111,
-                  116,
-                  101
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "marketMeta"
-              },
-              {
-                "kind": "account",
-                "path": "voter"
-              }
-            ]
-          }
+          "writable": true
         },
         {
           "name": "escrow",
@@ -224,7 +301,7 @@ export type Verdict = {
         {
           "name": "authority",
           "docs": [
-            "Data-less PDA that is the pm-AMM `authority` of every Verdict market."
+            "Data-less PDA, one per market: the pm-AMM `authority` of this market."
           ],
           "writable": true,
           "pda": {
@@ -242,8 +319,105 @@ export type Verdict = {
                   116,
                   121
                 ]
+              },
+              {
+                "kind": "account",
+                "path": "pmMarket"
               }
             ]
+          }
+        },
+        {
+          "name": "feeAccount",
+          "docs": [
+            "Receives this market's pm-AMM creator fees (pm-AMM pays them to the authority's ATA)."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "authority"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  6,
+                  221,
+                  246,
+                  225,
+                  215,
+                  101,
+                  161,
+                  147,
+                  217,
+                  203,
+                  225,
+                  70,
+                  206,
+                  235,
+                  121,
+                  172,
+                  28,
+                  180,
+                  133,
+                  237,
+                  95,
+                  91,
+                  55,
+                  145,
+                  58,
+                  140,
+                  245,
+                  133,
+                  126,
+                  255,
+                  0,
+                  169
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "collateralMint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
           }
         },
         {
@@ -270,7 +444,7 @@ export type Verdict = {
         {
           "name": "escrow",
           "docs": [
-            "Holds proposer/challenger bonds for this market."
+            "Holds bonds and the resolution bounty for this market."
           ],
           "writable": true,
           "pda": {
@@ -333,6 +507,10 @@ export type Verdict = {
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
         },
         {
+          "name": "associatedTokenProgram",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
           "name": "systemProgram",
           "address": "11111111111111111111111111111111"
         },
@@ -385,24 +563,6 @@ export type Verdict = {
           "signer": true
         },
         {
-          "name": "config",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  99,
-                  111,
-                  110,
-                  102,
-                  105,
-                  103
-                ]
-              }
-            ]
-          }
-        },
-        {
           "name": "marketMeta",
           "writable": true,
           "pda": {
@@ -450,7 +610,7 @@ export type Verdict = {
         {
           "name": "winnerToken",
           "docs": [
-            "Receives the winning party's bond (+ reward). Must belong to the winner."
+            "Receives the winning party's bond (+ bounty if undisputed). Must belong to the winner."
           ],
           "writable": true
         },
@@ -471,8 +631,107 @@ export type Verdict = {
                   116,
                   121
                 ]
+              },
+              {
+                "kind": "account",
+                "path": "marketMeta.pmMarket",
+                "account": "marketMeta"
               }
             ]
+          }
+        },
+        {
+          "name": "feeAccount",
+          "docs": [
+            "This market's pm-AMM creator-fee account (authority's ATA), swept into the bounty."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "authority"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  6,
+                  221,
+                  246,
+                  225,
+                  215,
+                  101,
+                  161,
+                  147,
+                  217,
+                  203,
+                  225,
+                  70,
+                  206,
+                  235,
+                  121,
+                  172,
+                  28,
+                  180,
+                  133,
+                  237,
+                  95,
+                  91,
+                  55,
+                  145,
+                  58,
+                  140,
+                  245,
+                  133,
+                  126,
+                  255,
+                  0,
+                  169
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "escrow.mint",
+                "account": "tokenAccount"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
           }
         },
         {
@@ -491,77 +750,20 @@ export type Verdict = {
       "args": []
     },
     {
-      "name": "initializeConfig",
+      "name": "fundBounty",
       "discriminator": [
-        208,
-        127,
-        21,
-        1,
-        194,
-        190,
-        196,
-        70
+        36,
+        148,
+        139,
+        239,
+        172,
+        37,
+        58,
+        255
       ],
       "accounts": [
         {
-          "name": "admin",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "config",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  99,
-                  111,
-                  110,
-                  102,
-                  105,
-                  103
-                ]
-              }
-            ]
-          }
-        },
-        {
-          "name": "collateralMint"
-        },
-        {
-          "name": "systemProgram",
-          "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": [
-        {
-          "name": "params",
-          "type": {
-            "defined": {
-              "name": "configParams"
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "propose",
-      "discriminator": [
-        93,
-        253,
-        82,
-        168,
-        118,
-        33,
-        102,
-        90
-      ],
-      "accounts": [
-        {
-          "name": "proposer",
-          "writable": true,
+          "name": "funder",
           "signer": true
         },
         {
@@ -608,6 +810,182 @@ export type Verdict = {
               }
             ]
           }
+        },
+        {
+          "name": "funderToken",
+          "writable": true
+        },
+        {
+          "name": "tokenProgram",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "initializeConfig",
+      "discriminator": [
+        208,
+        127,
+        21,
+        1,
+        194,
+        190,
+        196,
+        70
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "docs": [
+            "Must be the program's upgrade authority, so nobody can front-run initialization."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "collateralMint"
+        },
+        {
+          "name": "program",
+          "address": "9RxHa1XRtmFbzRuZfdUUgisyDzkNayaqYKJXthdFJ2Po"
+        },
+        {
+          "name": "programData"
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "params",
+          "type": {
+            "defined": {
+              "name": "configParams"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "propose",
+      "discriminator": [
+        93,
+        253,
+        82,
+        168,
+        118,
+        33,
+        102,
+        90
+      ],
+      "accounts": [
+        {
+          "name": "proposer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "proposerJuror",
+          "docs": [
+            "Proposers must be verified humans (one juror wallet per human), so they",
+            "can't also vote in their own dispute from a second wallet."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  106,
+                  117,
+                  114,
+                  111,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "proposer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "marketMeta",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  101,
+                  116,
+                  97
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "marketMeta.pmMarket",
+                "account": "marketMeta"
+              }
+            ]
+          }
+        },
+        {
+          "name": "escrow",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  115,
+                  99,
+                  114,
+                  111,
+                  119
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "marketMeta"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pmVault",
+          "docs": [
+            "pm-AMM collateral vault of this market, read to size the bond."
+          ]
         },
         {
           "name": "proposerToken",
@@ -738,6 +1116,10 @@ export type Verdict = {
               32
             ]
           }
+        },
+        {
+          "name": "proof",
+          "type": "bytes"
         }
       ]
     },
@@ -856,28 +1238,7 @@ export type Verdict = {
         },
         {
           "name": "vote",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  118,
-                  111,
-                  116,
-                  101
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "marketMeta"
-              },
-              {
-                "kind": "account",
-                "path": "voter"
-              }
-            ]
-          }
+          "writable": true
         },
         {
           "name": "voterYesAta"
@@ -969,6 +1330,47 @@ export type Verdict = {
       ]
     }
   ],
+  "events": [
+    {
+      "name": "disputeAborted",
+      "discriminator": [
+        193,
+        176,
+        174,
+        150,
+        99,
+        94,
+        96,
+        100
+      ]
+    },
+    {
+      "name": "jurorRegistered",
+      "discriminator": [
+        230,
+        10,
+        225,
+        15,
+        204,
+        86,
+        23,
+        126
+      ]
+    },
+    {
+      "name": "marketResolved",
+      "discriminator": [
+        89,
+        67,
+        230,
+        95,
+        143,
+        106,
+        199,
+        202
+      ]
+    }
+  ],
   "errors": [
     {
       "code": 6000,
@@ -983,7 +1385,7 @@ export type Verdict = {
     {
       "code": 6002,
       "name": "marketTooShort",
-      "msg": "Market must last at least 5 minutes"
+      "msg": "Market must last more than 5 minutes"
     },
     {
       "code": 6003,
@@ -997,8 +1399,8 @@ export type Verdict = {
     },
     {
       "code": 6005,
-      "name": "invalidTiming",
-      "msg": "Invalid timing parameters"
+      "name": "invalidParams",
+      "msg": "Parameter out of bounds"
     },
     {
       "code": 6006,
@@ -1057,21 +1459,46 @@ export type Verdict = {
     },
     {
       "code": 6017,
+      "name": "registeredTooLate",
+      "msg": "Jurors must register before the outcome was proposed"
+    },
+    {
+      "code": 6018,
       "name": "badTokenOwner",
       "msg": "Token account owner does not match"
     },
     {
-      "code": 6018,
+      "code": 6019,
       "name": "notInMajority",
       "msg": "This vote did not side with the final outcome"
     },
     {
-      "code": 6019,
+      "code": 6020,
       "name": "alreadyClaimed",
       "msg": "Reward already claimed"
     },
     {
-      "code": 6020,
+      "code": 6021,
+      "name": "noDecision",
+      "msg": "Dispute has no decision yet: extend it with finalize or abort it"
+    },
+    {
+      "code": 6022,
+      "name": "cannotAbortYet",
+      "msg": "Dispute can still be extended or decided"
+    },
+    {
+      "code": 6023,
+      "name": "notUpgradeAuthority",
+      "msg": "Only the program upgrade authority can initialize the config"
+    },
+    {
+      "code": 6024,
+      "name": "proofTooLong",
+      "msg": "Proof data too long"
+    },
+    {
+      "code": 6025,
       "name": "mathOverflow",
       "msg": "Math overflow"
     }
@@ -1098,8 +1525,19 @@ export type Verdict = {
             "type": "pubkey"
           },
           {
-            "name": "bondAmount",
+            "name": "minBond",
+            "docs": [
+              "Bond = clamp(vault_balance * bond_bps / 10_000, min_bond, max_bond)."
+            ],
             "type": "u64"
+          },
+          {
+            "name": "maxBond",
+            "type": "u64"
+          },
+          {
+            "name": "bondBps",
+            "type": "u16"
           },
           {
             "name": "livenessSecs",
@@ -1110,9 +1548,23 @@ export type Verdict = {
             "type": "i64"
           },
           {
+            "name": "minVotes",
+            "docs": [
+              "Minimum number of votes for a dispute to be decided."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "maxExtensions",
+            "docs": [
+              "How many times a dispute without a decision can be extended before it is aborted."
+            ],
+            "type": "u8"
+          },
+          {
             "name": "marketFundingLamports",
             "docs": [
-              "Lamports the creator sends to the authority PDA to pay pm-AMM market rent."
+              "Lamports the creator sends to the market's authority PDA to pay pm-AMM market rent."
             ],
             "type": "u64"
           },
@@ -1126,10 +1578,6 @@ export type Verdict = {
           },
           {
             "name": "bump",
-            "type": "u8"
-          },
-          {
-            "name": "authorityBump",
             "type": "u8"
           }
         ]
@@ -1145,8 +1593,16 @@ export type Verdict = {
             "type": "pubkey"
           },
           {
-            "name": "bondAmount",
+            "name": "minBond",
             "type": "u64"
+          },
+          {
+            "name": "maxBond",
+            "type": "u64"
+          },
+          {
+            "name": "bondBps",
+            "type": "u16"
           },
           {
             "name": "livenessSecs",
@@ -1157,8 +1613,40 @@ export type Verdict = {
             "type": "i64"
           },
           {
+            "name": "minVotes",
+            "type": "u32"
+          },
+          {
+            "name": "maxExtensions",
+            "type": "u8"
+          },
+          {
             "name": "marketFundingLamports",
             "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "disputeAborted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "marketMeta",
+            "type": "pubkey"
+          },
+          {
+            "name": "round",
+            "type": "u8"
+          },
+          {
+            "name": "votesYes",
+            "type": "u32"
+          },
+          {
+            "name": "votesNo",
+            "type": "u32"
           }
         ]
       }
@@ -1197,6 +1685,34 @@ export type Verdict = {
       }
     },
     {
+      "name": "jurorRegistered",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "nullifierHash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "proof",
+            "docs": [
+              "The World ID proof the attester verified, published so anyone can audit the attestation."
+            ],
+            "type": "bytes"
+          }
+        ]
+      }
+    },
+    {
       "name": "marketMeta",
       "type": {
         "kind": "struct",
@@ -1222,6 +1738,10 @@ export type Verdict = {
             "type": "pubkey"
           },
           {
+            "name": "pmVault",
+            "type": "pubkey"
+          },
+          {
             "name": "endTs",
             "type": "i64"
           },
@@ -1242,8 +1762,16 @@ export type Verdict = {
             }
           },
           {
-            "name": "bondAmount",
+            "name": "minBond",
             "type": "u64"
+          },
+          {
+            "name": "maxBond",
+            "type": "u64"
+          },
+          {
+            "name": "bondBps",
+            "type": "u16"
           },
           {
             "name": "livenessSecs",
@@ -1252,6 +1780,21 @@ export type Verdict = {
           {
             "name": "voteSecs",
             "type": "i64"
+          },
+          {
+            "name": "minVotes",
+            "type": "u32"
+          },
+          {
+            "name": "maxExtensions",
+            "type": "u8"
+          },
+          {
+            "name": "bondAmount",
+            "docs": [
+              "Bond of the current proposal (snapshotted when proposed)."
+            ],
+            "type": "u64"
           },
           {
             "name": "proposer",
@@ -1286,6 +1829,17 @@ export type Verdict = {
             "type": "u32"
           },
           {
+            "name": "round",
+            "docs": [
+              "Incremented each time a dispute is aborted; votes are scoped to a round."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "extensions",
+            "type": "u8"
+          },
+          {
             "name": "finalOutcome",
             "type": {
               "defined": {
@@ -1302,6 +1856,13 @@ export type Verdict = {
             "type": "bool"
           },
           {
+            "name": "bounty",
+            "docs": [
+              "Resolution bounty held in escrow: creator/anyone top-ups + swept pm-AMM creator fees."
+            ],
+            "type": "u64"
+          },
+          {
             "name": "jurorPool",
             "type": "u64"
           },
@@ -1316,6 +1877,46 @@ export type Verdict = {
           {
             "name": "escrowBump",
             "type": "u8"
+          },
+          {
+            "name": "authorityBump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "marketResolved",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "marketMeta",
+            "type": "pubkey"
+          },
+          {
+            "name": "pmMarket",
+            "type": "pubkey"
+          },
+          {
+            "name": "outcome",
+            "type": {
+              "defined": {
+                "name": "outcome"
+              }
+            }
+          },
+          {
+            "name": "disputed",
+            "type": "bool"
+          },
+          {
+            "name": "votesYes",
+            "type": "u32"
+          },
+          {
+            "name": "votesNo",
+            "type": "u32"
           }
         ]
       }
@@ -1385,6 +1986,10 @@ export type Verdict = {
           {
             "name": "juror",
             "type": "pubkey"
+          },
+          {
+            "name": "round",
+            "type": "u8"
           },
           {
             "name": "outcome",

@@ -30,3 +30,9 @@ pub const MAX_RULES_LEN: usize = 280;
 /// Anchor discriminators of the pm-AMM instructions we call (from its IDL).
 pub const IX_INITIALIZE_MARKET: [u8; 8] = [35, 35, 189, 193, 155, 48, 170, 203];
 pub const IX_RESOLVE_MARKET: [u8; 8] = [155, 23, 80, 173, 46, 74, 23, 239];
+
+/// Bounds on admin-tunable parameters.
+pub const MAX_WINDOW_SECS: i64 = 30 * 24 * 3600;
+pub const MAX_EXTENSIONS_CAP: u8 = 5;
+/// Max bytes of World ID proof published on-chain at juror registration.
+pub const MAX_PROOF_LEN: usize = 512;

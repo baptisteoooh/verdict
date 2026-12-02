@@ -7,10 +7,10 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-verdict = "HiZzt41prTZDfDNpb4SzkbC7zRiioL3SAKpxieT6agau"
+verdict = "9RxHa1XRtmFbzRuZfdUUgisyDzkNayaqYKJXthdFJ2Po"
 
 [programs.devnet]
-verdict = "HiZzt41prTZDfDNpb4SzkbC7zRiioL3SAKpxieT6agau"
+verdict = "9RxHa1XRtmFbzRuZfdUUgisyDzkNayaqYKJXthdFJ2Po"
 
 [provider]
 cluster = "localnet"

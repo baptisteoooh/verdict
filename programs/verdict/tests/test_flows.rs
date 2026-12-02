@@ -1,29 +1,51 @@
 //! End-to-end flows against the real pm-AMM + Metaplex binaries (dumped from devnet).
+//! Fixtures: set VERDICT_FIXTURES (default /root/vbuild/fixtures) to a folder with
+//! pm_amm.so and mpl_token_metadata.so.
 use {
     anchor_lang::{
+        error::ERROR_CODE_OFFSET,
         prelude::{Clock, Pubkey},
-        solana_program::{instruction::{AccountMeta, Instruction}, system_program},
+        solana_program::{
+            instruction::{AccountMeta, Instruction},
+            system_program,
+        },
         AccountDeserialize, InstructionData, ToAccountMetas,
     },
     anchor_spl::{associated_token::get_associated_token_address, token::spl_token},
     litesvm::LiteSVM,
     solana_keypair::Keypair,
     solana_message::{Message, VersionedMessage},
+    solana_program_pack::Pack,
     solana_signer::Signer,
     solana_transaction::versioned::VersionedTransaction,
-    verdict::{pm_amm, state::*, ConfigParams, PM_AMM_PROGRAM_ID, TOKEN_METADATA_PROGRAM_ID},
+    verdict::{
+        error::VerdictError, pm_amm, state::*, ConfigParams, PM_AMM_PROGRAM_ID,
+        TOKEN_METADATA_PROGRAM_ID,
+    },
 };
 
-const FIXTURES: &str = "/root/vbuild/fixtures";
-const BOND: u64 = 50_000_000; // 50 mUSDC
+const MIN_BOND: u64 = 10_000_000; // 10 mUSDC
+const MAX_BOND: u64 = 1_000_000_000;
+const BOND_BPS: u16 = 100; // 1% of the pool
 const LIVENESS: i64 = 120;
 const VOTE_SECS: i64 = 300;
+const MIN_VOTES: u32 = 2;
+const MAX_EXT: u8 = 1;
+const USDC: u64 = 1_000_000;
+
+fn bpf_upgradeable() -> Pubkey {
+    "BPFLoaderUpgradeab1e11111111111111111111111".parse().unwrap()
+}
+fn ata_program() -> Pubkey {
+    "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL".parse().unwrap()
+}
 
 struct Env {
     svm: LiteSVM,
     admin: Keypair,
     attester: Keypair,
     mint: Pubkey,
+    nullifier_seq: u8,
 }
 
 fn pda(seeds: &[&[u8]]) -> Pubkey {
@@ -49,9 +71,20 @@ fn send(env: &mut Env, ixs: Vec<Instruction>, payer: &Keypair, extra: &[&Keypair
     let mut signers: Vec<&Keypair> = vec![payer];
     signers.extend_from_slice(extra);
     let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &signers).unwrap();
-    env.svm.send_transaction(tx).map(|_| ()).map_err(|e| {
-        format!("{:?}\n{}", e.err, e.meta.logs.join("\n"))
-    })
+    env.svm
+        .send_transaction(tx)
+        .map(|_| ())
+        .map_err(|e| format!("{:?}\n{}", e.err, e.meta.logs.join("\n")))
+}
+
+/// Asserts the transaction failed with exactly this Verdict error.
+#[track_caller]
+fn assert_err(res: Result<(), String>, e: VerdictError) {
+    let code = ERROR_CODE_OFFSET + e as u32;
+    match res {
+        Ok(()) => panic!("expected error {code}, got success"),
+        Err(s) => assert!(s.contains(&format!("Custom({code})")), "expected Custom({code}), got:\n{s}"),
+    }
 }
 
 fn warp(env: &mut Env, secs: i64) {
@@ -66,7 +99,6 @@ fn now(env: &Env) -> i64 {
 }
 
 fn set_token_account(env: &mut Env, address: Pubkey, mint: Pubkey, owner: Pubkey, amount: u64) {
-    use solana_program_pack::Pack;
     let acct = spl_token::state::Account {
         mint,
         owner,
@@ -79,24 +111,56 @@ fn set_token_account(env: &mut Env, address: Pubkey, mint: Pubkey, owner: Pubkey
     env.svm
         .set_account(
             address,
-            solana_account::Account {
-                lamports: 2_039_280,
-                data,
-                owner: spl_token::ID,
-                executable: false,
-                rent_epoch: 0,
-            },
+            solana_account::Account { lamports: 2_039_280, data, owner: spl_token::ID, executable: false, rent_epoch: 0 },
         )
         .unwrap();
 }
 
+/// Overwrite the balance of an existing token account (e.g. pm-AMM vault, fee account).
+fn set_balance(env: &mut Env, address: Pubkey, amount: u64) {
+    let mut a = env.svm.get_account(&address).unwrap();
+    let mut acct = spl_token::state::Account::unpack(&a.data).unwrap();
+    acct.amount = amount;
+    spl_token::state::Account::pack(acct, &mut a.data).unwrap();
+    env.svm.set_account(address, a).unwrap();
+}
+
 fn token_balance(env: &Env, address: Pubkey) -> u64 {
-    use solana_program_pack::Pack;
     let a = env.svm.get_account(&address).unwrap();
     spl_token::state::Account::unpack(&a.data).unwrap().amount
 }
 
-fn setup() -> Env {
+fn params(env: &Env) -> ConfigParams {
+    ConfigParams {
+        attester: env.attester.pubkey(),
+        min_bond: MIN_BOND,
+        max_bond: MAX_BOND,
+        bond_bps: BOND_BPS,
+        liveness_secs: LIVENESS,
+        vote_secs: VOTE_SECS,
+        min_votes: MIN_VOTES,
+        max_extensions: MAX_EXT,
+        market_funding_lamports: 100_000_000,
+    }
+}
+
+fn init_config_ix(env: &Env, admin: &Pubkey) -> Instruction {
+    Instruction::new_with_bytes(
+        verdict::id(),
+        &verdict::instruction::InitializeConfig { params: params(env) }.data(),
+        verdict::accounts::InitializeConfig {
+            admin: *admin,
+            config: pda(&[verdict::CONFIG_SEED]),
+            collateral_mint: env.mint,
+            program: verdict::id(),
+            program_data: Pubkey::find_program_address(&[verdict::id().as_ref()], &bpf_upgradeable()).0,
+            system_program: system_program::ID,
+        }
+        .to_account_metas(None),
+    )
+}
+
+fn setup_uninitialized() -> Env {
     // pm-AMM on devnet is an SBPF v0 binary: allow v0 like the live cluster does.
     let mut features = agave_feature_set::FeatureSet::all_enabled();
     features.deactivate(&agave_feature_set::disable_sbpf_v0_execution::id());
@@ -108,13 +172,14 @@ fn setup() -> Env {
         .with_default_programs()
         .with_sigverify(true)
         .with_blockhash_check(true);
+    let fixtures = std::env::var("VERDICT_FIXTURES").unwrap_or_else(|_| "/root/vbuild/fixtures".into());
     let verdict_so = include_bytes!(concat!(env!("CARGO_TARGET_TMPDIR"), "/../deploy/verdict.so"));
     svm.add_program(verdict::id(), verdict_so).unwrap();
-    svm.add_program(PM_AMM_PROGRAM_ID, &std::fs::read(format!("{FIXTURES}/pm_amm.so")).unwrap())
+    svm.add_program(PM_AMM_PROGRAM_ID, &std::fs::read(format!("{fixtures}/pm_amm.so")).unwrap())
         .unwrap();
     svm.add_program(
         TOKEN_METADATA_PROGRAM_ID,
-        &std::fs::read(format!("{FIXTURES}/mpl_token_metadata.so")).unwrap(),
+        &std::fs::read(format!("{fixtures}/mpl_token_metadata.so")).unwrap(),
     )
     .unwrap();
     let mut clock: Clock = svm.get_sysvar();
@@ -125,8 +190,14 @@ fn setup() -> Env {
     let attester = Keypair::new();
     svm.airdrop(&admin.pubkey(), 100_000_000_000).unwrap();
 
+    // Make `admin` the program's upgrade authority (LiteSVM deploys with None).
+    let program_data = Pubkey::find_program_address(&[verdict::id().as_ref()], &bpf_upgradeable()).0;
+    let mut pd = svm.get_account(&program_data).unwrap();
+    pd.data[12] = 1;
+    pd.data[13..45].copy_from_slice(admin.pubkey().as_ref());
+    svm.set_account(program_data, pd).unwrap();
+
     // mock USDC mint (6 decimals)
-    use solana_program_pack::Pack;
     let mint = Pubkey::new_unique();
     let m = spl_token::state::Mint {
         mint_authority: Some(admin.pubkey()).into(),
@@ -143,29 +214,13 @@ fn setup() -> Env {
     )
     .unwrap();
 
-    let mut env = Env { svm, admin, attester, mint };
-    let config = pda(&[verdict::CONFIG_SEED]);
-    let ix = Instruction::new_with_bytes(
-        verdict::id(),
-        &verdict::instruction::InitializeConfig {
-            params: ConfigParams {
-                attester: env.attester.pubkey(),
-                bond_amount: BOND,
-                liveness_secs: LIVENESS,
-                vote_secs: VOTE_SECS,
-                market_funding_lamports: 100_000_000,
-            },
-        }
-        .data(),
-        verdict::accounts::InitializeConfig {
-            admin: env.admin.pubkey(),
-            config,
-            collateral_mint: env.mint,
-            system_program: system_program::ID,
-        }
-        .to_account_metas(None),
-    );
+    Env { svm, admin, attester, mint, nullifier_seq: 0 }
+}
+
+fn setup() -> Env {
+    let mut env = setup_uninitialized();
     let admin = env.admin.insecure_clone();
+    let ix = init_config_ix(&env, &admin.pubkey());
     send(&mut env, vec![ix], &admin, &[]).expect("init config");
     env
 }
@@ -179,54 +234,95 @@ fn user(env: &mut Env, usdc: u64) -> Keypair {
     k
 }
 
+fn usdc_of(env: &Env, k: &Keypair) -> u64 {
+    token_balance(env, get_associated_token_address(&k.pubkey(), &env.mint))
+}
+
 struct Mkt {
     pm_market: Pubkey,
     meta: Pubkey,
     escrow: Pubkey,
+    authority: Pubkey,
+    fee_account: Pubkey,
     yes_mint: Pubkey,
     no_mint: Pubkey,
+    vault: Pubkey,
+}
+
+fn mkt_accounts(env: &Env, market_id: u64) -> Mkt {
+    let (pm_market, _) = pm_amm::market_pda(market_id);
+    let meta = pda(&[verdict::MARKET_META_SEED, pm_market.as_ref()]);
+    let authority = pda(&[verdict::AUTHORITY_SEED, pm_market.as_ref()]);
+    Mkt {
+        pm_market,
+        meta,
+        escrow: pda(&[verdict::ESCROW_SEED, meta.as_ref()]),
+        authority,
+        fee_account: get_associated_token_address(&authority, &env.mint),
+        yes_mint: pm_amm::yes_mint_pda(&pm_market),
+        no_mint: pm_amm::no_mint_pda(&pm_market),
+        vault: pm_amm::vault_pda(&pm_market),
+    }
+}
+
+fn create_market_metas(env: &Env, creator: &Pubkey, m: &Mkt) -> Vec<AccountMeta> {
+    verdict::accounts::CreateMarket {
+        creator: *creator,
+        config: pda(&[verdict::CONFIG_SEED]),
+        authority: m.authority,
+        fee_account: m.fee_account,
+        market_meta: m.meta,
+        escrow: m.escrow,
+        collateral_mint: env.mint,
+        pm_market: m.pm_market,
+        yes_mint: m.yes_mint,
+        no_mint: m.no_mint,
+        pm_vault: m.vault,
+        yes_metadata: pm_amm::metadata_pda(&m.yes_mint),
+        no_metadata: pm_amm::metadata_pda(&m.no_mint),
+        token_metadata_program: TOKEN_METADATA_PROGRAM_ID,
+        pm_amm_program: PM_AMM_PROGRAM_ID,
+        token_program: spl_token::ID,
+        associated_token_program: ata_program(),
+        system_program: system_program::ID,
+        rent: anchor_lang::prelude::rent::ID,
+    }
+    .to_account_metas(None)
 }
 
 fn create_market(env: &mut Env, creator: &Keypair, market_id: u64, duration: i64) -> Result<Mkt, String> {
-    let (pm_market, _) = pm_amm::market_pda(market_id);
-    let yes_mint = pm_amm::yes_mint_pda(&pm_market);
-    let no_mint = pm_amm::no_mint_pda(&pm_market);
-    let meta = pda(&[verdict::MARKET_META_SEED, pm_market.as_ref()]);
-    let escrow = pda(&[verdict::ESCROW_SEED, meta.as_ref()]);
+    let m = mkt_accounts(env, market_id);
     let end_ts = now(env) + duration;
     let ix = Instruction::new_with_bytes(
         verdict::id(),
         &verdict::instruction::CreateMarket {
             market_id,
             end_ts,
-            question: "Will SOL close above $300 on Dec 31?".into(),
-            rules: "Resolves YES if the Coinbase SOL-USD daily close on 2026-12-31 is above 300.".into(),
+            question: "Will the summit end with a signed agreement?".into(),
+            rules: "YES if both governments publish a signed text before Dec 31.".into(),
             initial_price_bps: 5000,
         }
         .data(),
-        verdict::accounts::CreateMarket {
-            creator: creator.pubkey(),
-            config: pda(&[verdict::CONFIG_SEED]),
-            authority: pda(&[verdict::AUTHORITY_SEED]),
-            market_meta: meta,
-            escrow,
-            collateral_mint: env.mint,
-            pm_market,
-            yes_mint,
-            no_mint,
-            pm_vault: pm_amm::vault_pda(&pm_market),
-            yes_metadata: pm_amm::metadata_pda(&yes_mint),
-            no_metadata: pm_amm::metadata_pda(&no_mint),
-            token_metadata_program: TOKEN_METADATA_PROGRAM_ID,
-            pm_amm_program: PM_AMM_PROGRAM_ID,
+        create_market_metas(env, &creator.pubkey(), &m),
+    );
+    send(env, vec![ix], creator, &[])?;
+    Ok(m)
+}
+
+fn fund_bounty(env: &mut Env, m: &Mkt, who: &Keypair, amount: u64) -> Result<(), String> {
+    let ix = Instruction::new_with_bytes(
+        verdict::id(),
+        &verdict::instruction::FundBounty { amount }.data(),
+        verdict::accounts::FundBounty {
+            funder: who.pubkey(),
+            market_meta: m.meta,
+            escrow: m.escrow,
+            funder_token: get_associated_token_address(&who.pubkey(), &env.mint),
             token_program: spl_token::ID,
-            system_program: system_program::ID,
-            rent: anchor_lang::prelude::rent::ID,
         }
         .to_account_metas(None),
     );
-    send(env, vec![ix], creator, &[])?;
-    Ok(Mkt { pm_market, meta, escrow, yes_mint, no_mint })
+    send(env, vec![ix], who, &[])
 }
 
 fn propose(env: &mut Env, m: &Mkt, who: &Keypair, outcome: Outcome) -> Result<(), String> {
@@ -235,8 +331,10 @@ fn propose(env: &mut Env, m: &Mkt, who: &Keypair, outcome: Outcome) -> Result<()
         &verdict::instruction::Propose { outcome }.data(),
         verdict::accounts::Propose {
             proposer: who.pubkey(),
+            proposer_juror: pda(&[verdict::JUROR_SEED, who.pubkey().as_ref()]),
             market_meta: m.meta,
             escrow: m.escrow,
+            pm_vault: m.vault,
             proposer_token: get_associated_token_address(&who.pubkey(), &env.mint),
             token_program: spl_token::ID,
         }
@@ -251,6 +349,7 @@ fn challenge(env: &mut Env, m: &Mkt, who: &Keypair) -> Result<(), String> {
         &verdict::instruction::Challenge {}.data(),
         verdict::accounts::Challenge {
             challenger: who.pubkey(),
+            challenger_juror: pda(&[verdict::JUROR_SEED, who.pubkey().as_ref()]),
             market_meta: m.meta,
             escrow: m.escrow,
             challenger_token: get_associated_token_address(&who.pubkey(), &env.mint),
@@ -267,11 +366,11 @@ fn finalize(env: &mut Env, m: &Mkt, cranker: &Keypair, winner: &Pubkey) -> Resul
         &verdict::instruction::Finalize {}.data(),
         verdict::accounts::Finalize {
             cranker: cranker.pubkey(),
-            config: pda(&[verdict::CONFIG_SEED]),
             market_meta: m.meta,
             escrow: m.escrow,
             winner_token: get_associated_token_address(winner, &env.mint),
-            authority: pda(&[verdict::AUTHORITY_SEED]),
+            authority: m.authority,
+            fee_account: m.fee_account,
             pm_market: m.pm_market,
             pm_amm_program: PM_AMM_PROGRAM_ID,
             token_program: spl_token::ID,
@@ -281,13 +380,30 @@ fn finalize(env: &mut Env, m: &Mkt, cranker: &Keypair, winner: &Pubkey) -> Resul
     send(env, vec![ix], cranker, &[])
 }
 
-fn register_juror(env: &mut Env, who: &Keypair, nullifier: [u8; 32]) -> Result<(), String> {
+fn abort(env: &mut Env, m: &Mkt, cranker: &Keypair, proposer: &Pubkey, challenger: &Pubkey) -> Result<(), String> {
     let ix = Instruction::new_with_bytes(
         verdict::id(),
-        &verdict::instruction::RegisterJuror { nullifier_hash: nullifier }.data(),
+        &verdict::instruction::AbortDispute {}.data(),
+        verdict::accounts::AbortDispute {
+            cranker: cranker.pubkey(),
+            market_meta: m.meta,
+            escrow: m.escrow,
+            proposer_token: get_associated_token_address(proposer, &env.mint),
+            challenger_token: get_associated_token_address(challenger, &env.mint),
+            token_program: spl_token::ID,
+        }
+        .to_account_metas(None),
+    );
+    send(env, vec![ix], cranker, &[])
+}
+
+fn register_juror_with(env: &mut Env, who: &Keypair, nullifier: [u8; 32], attester: &Keypair) -> Result<(), String> {
+    let ix = Instruction::new_with_bytes(
+        verdict::id(),
+        &verdict::instruction::RegisterJuror { nullifier_hash: nullifier, proof: vec![7u8; 256] }.data(),
         verdict::accounts::RegisterJuror {
             wallet: who.pubkey(),
-            attester: env.attester.pubkey(),
+            attester: attester.pubkey(),
             config: pda(&[verdict::CONFIG_SEED]),
             nullifier: pda(&[verdict::NULLIFIER_SEED, &nullifier]),
             juror: pda(&[verdict::JUROR_SEED, who.pubkey().as_ref()]),
@@ -295,11 +411,21 @@ fn register_juror(env: &mut Env, who: &Keypair, nullifier: [u8; 32]) -> Result<(
         }
         .to_account_metas(None),
     );
+    send(env, vec![ix], who, &[attester])
+}
+
+/// New verified human (fresh nullifier) with some mUSDC.
+fn juror(env: &mut Env, usdc: u64) -> Keypair {
+    let k = user(env, usdc);
+    env.nullifier_seq += 1;
+    let n = [env.nullifier_seq; 32];
     let attester = env.attester.insecure_clone();
-    send(env, vec![ix], who, &[&attester])
+    register_juror_with(env, &k, n, &attester).expect("register juror");
+    k
 }
 
 fn vote(env: &mut Env, m: &Mkt, who: &Keypair, outcome: Outcome) -> Result<(), String> {
+    let round = meta(env, m).round;
     let ix = Instruction::new_with_bytes(
         verdict::id(),
         &verdict::instruction::Vote { outcome }.data(),
@@ -307,7 +433,7 @@ fn vote(env: &mut Env, m: &Mkt, who: &Keypair, outcome: Outcome) -> Result<(), S
             voter: who.pubkey(),
             juror: pda(&[verdict::JUROR_SEED, who.pubkey().as_ref()]),
             market_meta: m.meta,
-            vote: pda(&[verdict::VOTE_SEED, m.meta.as_ref(), who.pubkey().as_ref()]),
+            vote: pda(&[verdict::VOTE_SEED, m.meta.as_ref(), &[round], who.pubkey().as_ref()]),
             voter_yes_ata: get_associated_token_address(&who.pubkey(), &m.yes_mint),
             voter_no_ata: get_associated_token_address(&who.pubkey(), &m.no_mint),
             system_program: system_program::ID,
@@ -318,13 +444,14 @@ fn vote(env: &mut Env, m: &Mkt, who: &Keypair, outcome: Outcome) -> Result<(), S
 }
 
 fn claim(env: &mut Env, m: &Mkt, who: &Keypair) -> Result<(), String> {
+    let round = meta(env, m).round;
     let ix = Instruction::new_with_bytes(
         verdict::id(),
         &verdict::instruction::ClaimJurorReward {}.data(),
         verdict::accounts::ClaimJurorReward {
             voter: who.pubkey(),
             market_meta: m.meta,
-            vote: pda(&[verdict::VOTE_SEED, m.meta.as_ref(), who.pubkey().as_ref()]),
+            vote: pda(&[verdict::VOTE_SEED, m.meta.as_ref(), &[round], who.pubkey().as_ref()]),
             escrow: m.escrow,
             voter_token: get_associated_token_address(&who.pubkey(), &env.mint),
             token_program: spl_token::ID,
@@ -334,96 +461,146 @@ fn claim(env: &mut Env, m: &Mkt, who: &Keypair) -> Result<(), String> {
     send(env, vec![ix], who, &[])
 }
 
+fn update_config(env: &mut Env, who: &Keypair, p: ConfigParams) -> Result<(), String> {
+    let ix = Instruction::new_with_bytes(
+        verdict::id(),
+        &verdict::instruction::UpdateConfig { params: p }.data(),
+        verdict::accounts::UpdateConfig { admin: who.pubkey(), config: pda(&[verdict::CONFIG_SEED]) }
+            .to_account_metas(None),
+    );
+    send(env, vec![ix], who, &[])
+}
+
 fn meta(env: &Env, m: &Mkt) -> MarketMeta {
     let a = env.svm.get_account(&m.meta).unwrap();
     MarketMeta::try_deserialize(&mut a.data.as_slice()).unwrap()
 }
 
-/// pm-AMM Market layout: `resolved` at byte 312, `winning_side` at 313.
+/// pm-AMM Market layout: `resolved` at byte 312, `winning_side` at 313 (1=YES, 2=NO).
 fn pm_resolved(env: &Env, m: &Mkt) -> (bool, u8, Pubkey) {
     let a = env.svm.get_account(&m.pm_market).unwrap();
     let authority = Pubkey::try_from(&a.data[8..40]).unwrap();
     (a.data[312] == 1, a.data[313], authority)
 }
 
+// ------------------------------------------------------------------ tests
+
 #[test]
-fn undisputed_market_resolves_through_pm_amm() {
+fn config_init_requires_upgrade_authority_and_bounds() {
+    let mut env = setup_uninitialized();
+    let intruder = user(&mut env, 0);
+    let ix = init_config_ix(&env, &intruder.pubkey());
+    assert_err(send(&mut env, vec![ix], &intruder, &[]), VerdictError::NotUpgradeAuthority);
+
+    let admin = env.admin.insecure_clone();
+    let ix = init_config_ix(&env, &admin.pubkey());
+    send(&mut env, vec![ix], &admin, &[]).expect("upgrade authority can init");
+
+    let p = params(&env);
+    assert_err(update_config(&mut env, &intruder, p.clone()), VerdictError::Unauthorized);
+    let mut bad = p.clone();
+    bad.vote_secs = 365 * 24 * 3600;
+    assert_err(update_config(&mut env, &admin, bad), VerdictError::InvalidParams);
+    let mut bad = p;
+    bad.min_bond = 0;
+    assert_err(update_config(&mut env, &admin, bad), VerdictError::InvalidParams);
+}
+
+#[test]
+fn undisputed_market_pays_bounty_and_fees_to_honest_proposer() {
     let mut env = setup();
-    let creator = user(&mut env, 0);
-    let proposer = user(&mut env, 100_000_000);
+    let creator = user(&mut env, 100 * USDC);
+    let proposer = juror(&mut env, 100 * USDC);
+    let unverified = user(&mut env, 100 * USDC);
     let m = create_market(&mut env, &creator, 424_242, 600).expect("create market");
 
     let (resolved, _, authority) = pm_resolved(&env, &m);
     assert!(!resolved);
-    assert_eq!(authority, pda(&[verdict::AUTHORITY_SEED]), "Verdict PDA must be pm-AMM authority");
+    assert_eq!(authority, m.authority, "per-market Verdict PDA must be pm-AMM authority");
 
-    // Too early to propose.
-    assert!(propose(&mut env, &m, &proposer, Outcome::Yes).is_err());
+    fund_bounty(&mut env, &m, &creator, 20 * USDC).expect("bounty");
+    // Simulate 3 mUSDC of pm-AMM creator fees accrued from trading.
+    set_balance(&mut env, m.fee_account, 3 * USDC);
+
+    assert_err(propose(&mut env, &m, &proposer, Outcome::Yes), VerdictError::MarketNotEnded);
     warp(&mut env, 601);
+    assert!(propose(&mut env, &m, &unverified, Outcome::Yes).is_err(), "only verified humans propose");
     propose(&mut env, &m, &proposer, Outcome::Yes).expect("propose");
-    assert_eq!(token_balance(&env, m.escrow), BOND);
+    assert_eq!(meta(&env, &m).bond_amount, MIN_BOND, "empty pool -> min bond");
 
-    // Can't finalize during the challenge window.
-    assert!(finalize(&mut env, &m, &creator, &proposer.pubkey()).is_err());
+    assert_err(finalize(&mut env, &m, &creator, &proposer.pubkey()), VerdictError::ChallengeWindowOpen);
     warp(&mut env, LIVENESS + 1);
-    // Wrong winner account is rejected.
-    assert!(finalize(&mut env, &m, &creator, &creator.pubkey()).is_err());
+    let late = juror(&mut env, 100 * USDC);
+    assert_err(challenge(&mut env, &m, &late), VerdictError::ChallengeWindowClosed);
+    assert_err(finalize(&mut env, &m, &creator, &creator.pubkey()), VerdictError::BadTokenOwner);
     finalize(&mut env, &m, &creator, &proposer.pubkey()).expect("finalize");
+    assert_err(finalize(&mut env, &m, &creator, &proposer.pubkey()), VerdictError::WrongStatus);
 
     let (resolved, side, _) = pm_resolved(&env, &m);
     assert!(resolved);
-    assert_eq!(side, 1, "YES (pm-AMM stores 1=YES, 2=NO)");
+    assert_eq!(side, 1, "YES");
     assert_eq!(meta(&env, &m).status, MarketStatus::Resolved);
-    assert_eq!(token_balance(&env, get_associated_token_address(&proposer.pubkey(), &env.mint)), 100_000_000);
+    // bond back + 20 bounty + 3 fees
+    assert_eq!(usdc_of(&env, &proposer), 100 * USDC + 23 * USDC);
+    assert_eq!(token_balance(&env, m.escrow), 0);
+    assert_eq!(token_balance(&env, m.fee_account), 0);
 }
 
 #[test]
-fn disputed_market_goes_to_jury_and_conflicted_jurors_are_blocked() {
+fn bond_scales_with_pool_size() {
     let mut env = setup();
     let creator = user(&mut env, 0);
-    let liar = user(&mut env, 100_000_000);
-    let honest = user(&mut env, 100_000_000);
+    let proposer = juror(&mut env, 10_000 * USDC);
+    let m = create_market(&mut env, &creator, 31337, 400).unwrap();
+    set_balance(&mut env, m.vault, 50_000 * USDC); // $50k pool
+    warp(&mut env, 401);
+    propose(&mut env, &m, &proposer, Outcome::No).unwrap();
+    assert_eq!(meta(&env, &m).bond_amount, 500 * USDC, "1% of a $50k pool");
+}
+
+#[test]
+fn dispute_goes_to_quorum_jury_with_conflict_and_timing_guards() {
+    let mut env = setup();
+    let creator = user(&mut env, 100 * USDC);
+    let liar = juror(&mut env, 100 * USDC);
+    let honest = juror(&mut env, 100 * USDC);
+    let jurors: Vec<Keypair> = (0..3).map(|_| juror(&mut env, 0)).collect();
+    let conflicted = juror(&mut env, 0);
     let m = create_market(&mut env, &creator, 777, 400).expect("create market");
+    fund_bounty(&mut env, &m, &creator, 9 * USDC).unwrap();
+    let yes_ata = get_associated_token_address(&conflicted.pubkey(), &m.yes_mint);
+    set_token_account(&mut env, yes_ata, m.yes_mint, conflicted.pubkey(), 5 * USDC);
     warp(&mut env, 401);
 
     propose(&mut env, &m, &liar, Outcome::Yes).expect("propose");
-    assert!(challenge(&mut env, &m, &liar).is_err(), "self-challenge blocked");
+    assert_err(challenge(&mut env, &m, &liar), VerdictError::SelfChallenge);
     challenge(&mut env, &m, &honest).expect("challenge");
     assert_eq!(meta(&env, &m).status, MarketStatus::Disputed);
-    assert_eq!(token_balance(&env, m.escrow), 2 * BOND);
+    assert_eq!(token_balance(&env, m.escrow), 2 * MIN_BOND + 9 * USDC);
 
-    // Jurors: 3 honest, 1 holding YES tokens (conflicted).
-    let jurors: Vec<Keypair> = (0..3).map(|_| user(&mut env, 0)).collect();
-    for (i, j) in jurors.iter().enumerate() {
-        register_juror(&mut env, j, [i as u8 + 1; 32]).expect("register juror");
-    }
-    let conflicted = user(&mut env, 0);
-    register_juror(&mut env, &conflicted, [9; 32]).expect("register conflicted");
-    let yes_ata = get_associated_token_address(&conflicted.pubkey(), &m.yes_mint);
-    set_token_account(&mut env, yes_ata, m.yes_mint, conflicted.pubkey(), 5_000_000);
-
-    // Same World ID nullifier can't register a second wallet (sybil).
+    // Sybil & attester guards.
     let sybil = user(&mut env, 0);
-    assert!(register_juror(&mut env, &sybil, [1; 32]).is_err(), "nullifier reuse blocked");
-    // Registration without the attester's key is impossible (attester is a required signer);
-    // a wrong attester is rejected.
-    {
-        let fake = Keypair::new();
-        let real = std::mem::replace(&mut env.attester, fake);
-        assert!(register_juror(&mut env, &sybil, [42; 32]).is_err(), "fake attester blocked");
-        env.attester = real;
-    }
+    let attester = env.attester.insecure_clone();
+    assert!(register_juror_with(&mut env, &sybil, [1; 32], &attester).is_err(), "nullifier reuse blocked");
+    let fake = Keypair::new();
+    assert_err(register_juror_with(&mut env, &sybil, [200; 32], &fake), VerdictError::BadAttester);
+    // Just-in-time juror registered after the proposal can't vote.
+    let jit = juror(&mut env, 0);
+    assert_err(vote(&mut env, &m, &jit, Outcome::No), VerdictError::RegisteredTooLate);
+    // Parties are registered jurors but still can't vote.
+    assert_err(vote(&mut env, &m, &liar, Outcome::Yes), VerdictError::PartyCannotVote);
+    assert_err(vote(&mut env, &m, &honest, Outcome::No), VerdictError::PartyCannotVote);
+    // Position holder blocked.
+    assert_err(vote(&mut env, &m, &conflicted, Outcome::Yes), VerdictError::JurorHasPosition);
 
-    assert!(vote(&mut env, &m, &conflicted, Outcome::Yes).is_err(), "position holder blocked");
-    assert!(vote(&mut env, &m, &liar, Outcome::Yes).is_err(), "non-juror blocked");
     vote(&mut env, &m, &jurors[0], Outcome::No).expect("vote");
     assert!(vote(&mut env, &m, &jurors[0], Outcome::No).is_err(), "double vote blocked");
     vote(&mut env, &m, &jurors[1], Outcome::No).expect("vote");
-    vote(&mut env, &m, &jurors[2], Outcome::Yes).expect("vote");
 
-    assert!(finalize(&mut env, &m, &creator, &honest.pubkey()).is_err(), "voting still open");
+    assert_err(finalize(&mut env, &m, &creator, &honest.pubkey()), VerdictError::VotingOpen);
+    assert_err(claim(&mut env, &m, &jurors[0]), VerdictError::WrongStatus);
     warp(&mut env, VOTE_SECS + 1);
-    assert!(vote(&mut env, &m, &jurors[2], Outcome::No).is_err(), "voting closed");
+    assert_err(vote(&mut env, &m, &jurors[2], Outcome::Yes), VerdictError::VotingClosed);
     finalize(&mut env, &m, &creator, &honest.pubkey()).expect("finalize dispute");
 
     let (resolved, side, _) = pm_resolved(&env, &m);
@@ -433,86 +610,138 @@ fn disputed_market_goes_to_jury_and_conflicted_jurors_are_blocked() {
     assert_eq!(mm.final_outcome, Outcome::No);
     assert_eq!(mm.majority_votes, 2);
 
-    // Honest challenger: own bond + half the liar's bond.
-    let honest_ata = get_associated_token_address(&honest.pubkey(), &env.mint);
-    assert_eq!(token_balance(&env, honest_ata), 100_000_000 + BOND / 2);
-    // Liar lost the bond.
-    assert_eq!(token_balance(&env, get_associated_token_address(&liar.pubkey(), &env.mint)), 100_000_000 - BOND);
+    // Honest challenger: own bond + half the liar's. Liar loses the bond.
+    assert_eq!(usdc_of(&env, &honest), 100 * USDC + MIN_BOND / 2);
+    assert_eq!(usdc_of(&env, &liar), 100 * USDC - MIN_BOND);
 
-    // Majority jurors split the other half; minority juror gets nothing.
-    let share = (BOND - BOND / 2) / 2;
+    // Majority jurors split the other half + the bounty.
+    let share = (MIN_BOND - MIN_BOND / 2 + 9 * USDC) / 2;
     claim(&mut env, &m, &jurors[0]).expect("claim");
-    assert!(claim(&mut env, &m, &jurors[0]).is_err(), "double claim blocked");
+    assert_err(claim(&mut env, &m, &jurors[0]), VerdictError::AlreadyClaimed);
     claim(&mut env, &m, &jurors[1]).expect("claim");
-    assert!(claim(&mut env, &m, &jurors[2]).is_err(), "minority can't claim");
-    assert_eq!(token_balance(&env, get_associated_token_address(&jurors[0].pubkey(), &env.mint)), share);
+    assert_eq!(usdc_of(&env, &jurors[0]), share);
     assert_eq!(token_balance(&env, m.escrow), 0);
 }
 
 #[test]
-fn tie_extends_voting() {
+fn minority_juror_cannot_claim_and_odd_amounts_leave_only_dust() {
+    let mut env = setup();
+    let creator = user(&mut env, 100 * USDC);
+    let a = juror(&mut env, 100 * USDC);
+    let b = juror(&mut env, 100 * USDC);
+    let j: Vec<Keypair> = (0..3).map(|_| juror(&mut env, 0)).collect();
+    let m = create_market(&mut env, &creator, 4242, 400).unwrap();
+    fund_bounty(&mut env, &m, &creator, 1).unwrap(); // odd unit of bounty
+    warp(&mut env, 401);
+    propose(&mut env, &m, &a, Outcome::Yes).unwrap();
+    challenge(&mut env, &m, &b).unwrap();
+    vote(&mut env, &m, &j[0], Outcome::Yes).unwrap();
+    vote(&mut env, &m, &j[1], Outcome::Yes).unwrap();
+    vote(&mut env, &m, &j[2], Outcome::No).unwrap();
+    warp(&mut env, VOTE_SECS + 1);
+    finalize(&mut env, &m, &creator, &a.pubkey()).unwrap();
+    assert_err(claim(&mut env, &m, &j[2]), VerdictError::NotInMajority);
+    claim(&mut env, &m, &j[0]).unwrap();
+    claim(&mut env, &m, &j[1]).unwrap();
+    assert!(token_balance(&env, m.escrow) <= 1, "at most 1 unit of rounding dust");
+}
+
+#[test]
+fn no_quorum_extends_then_aborts_and_reopens_for_a_new_round() {
     let mut env = setup();
     let creator = user(&mut env, 0);
-    let a = user(&mut env, 100_000_000);
-    let b = user(&mut env, 100_000_000);
-    let m = create_market(&mut env, &creator, 9, 360).expect("create");
+    let a = juror(&mut env, 100 * USDC);
+    let b = juror(&mut env, 100 * USDC);
+    let j1 = juror(&mut env, 0);
+    let j2 = juror(&mut env, 0);
+    let m = create_market(&mut env, &creator, 9, 360).unwrap();
     warp(&mut env, 361);
     propose(&mut env, &m, &a, Outcome::No).unwrap();
     challenge(&mut env, &m, &b).unwrap();
-    let before = meta(&env, &m).dispute_end_ts;
+    vote(&mut env, &m, &j1, Outcome::Yes).unwrap(); // 1 vote < quorum of 2
     warp(&mut env, VOTE_SECS + 1);
-    finalize(&mut env, &m, &creator, &a.pubkey()).expect("tie crank ok");
+
+    assert_err(abort(&mut env, &m, &creator, &a.pubkey(), &b.pubkey()), VerdictError::CannotAbortYet);
+    let before = meta(&env, &m).dispute_end_ts;
+    finalize(&mut env, &m, &creator, &a.pubkey()).expect("extension");
     let mm = meta(&env, &m);
     assert_eq!(mm.status, MarketStatus::Disputed);
+    assert_eq!(mm.extensions, 1);
     assert!(mm.dispute_end_ts > before);
+
+    warp(&mut env, VOTE_SECS + 1);
+    assert_err(finalize(&mut env, &m, &creator, &a.pubkey()), VerdictError::NoDecision);
+    abort(&mut env, &m, &creator, &a.pubkey(), &b.pubkey()).expect("abort");
+    let mm = meta(&env, &m);
+    assert_eq!(mm.status, MarketStatus::Open);
+    assert_eq!(mm.round, 1);
+    assert_eq!(usdc_of(&env, &a), 100 * USDC);
+    assert_eq!(usdc_of(&env, &b), 100 * USDC);
     assert!(!pm_resolved(&env, &m).0);
+
+    // New round: same jurors can vote again; now decided.
+    propose(&mut env, &m, &a, Outcome::No).unwrap();
+    challenge(&mut env, &m, &b).unwrap();
+    vote(&mut env, &m, &j1, Outcome::No).expect("vote again in round 1");
+    vote(&mut env, &m, &j2, Outcome::No).unwrap();
+    warp(&mut env, VOTE_SECS + 1);
+    finalize(&mut env, &m, &creator, &a.pubkey()).expect("decided");
+    assert_eq!(pm_resolved(&env, &m).1, 2);
+}
+
+#[test]
+fn nonzero_tie_extends_and_votes_after_extension_count() {
+    let mut env = setup();
+    let creator = user(&mut env, 0);
+    let a = juror(&mut env, 100 * USDC);
+    let b = juror(&mut env, 100 * USDC);
+    let j: Vec<Keypair> = (0..3).map(|_| juror(&mut env, 0)).collect();
+    let m = create_market(&mut env, &creator, 10, 360).unwrap();
+    warp(&mut env, 361);
+    propose(&mut env, &m, &a, Outcome::Yes).unwrap();
+    challenge(&mut env, &m, &b).unwrap();
+    vote(&mut env, &m, &j[0], Outcome::Yes).unwrap();
+    vote(&mut env, &m, &j[1], Outcome::No).unwrap();
+    warp(&mut env, VOTE_SECS + 1);
+    finalize(&mut env, &m, &creator, &a.pubkey()).expect("tie -> extension");
+    assert_eq!(meta(&env, &m).extensions, 1);
+    vote(&mut env, &m, &j[2], Outcome::No).expect("vote during extension");
+    warp(&mut env, VOTE_SECS + 1);
+    finalize(&mut env, &m, &creator, &b.pubkey()).expect("decided after extension");
+    assert_eq!(meta(&env, &m).final_outcome, Outcome::No);
 }
 
 #[test]
 fn rejects_short_markets_and_spoofed_pm_accounts() {
     let mut env = setup();
     let creator = user(&mut env, 0);
-    assert!(create_market(&mut env, &creator, 1, 60).is_err(), "too short");
-    assert!(create_market(&mut env, &creator, 3, 300).is_err(), "exactly 5 min rejected like pm-AMM");
-    // Spoofed pm-AMM market address.
-    let end_ts = now(&env) + 600;
-    let (pm_market, _) = pm_amm::market_pda(2);
-    let yes_mint = pm_amm::yes_mint_pda(&pm_market);
-    let no_mint = pm_amm::no_mint_pda(&pm_market);
+    assert_err(create_market(&mut env, &creator, 1, 60).map(|_| ()), VerdictError::MarketTooShort);
+    assert_err(create_market(&mut env, &creator, 3, 300).map(|_| ()), VerdictError::MarketTooShort);
+
+    // Spoofed pm-AMM market address (meta/authority derived from the fake one).
+    let real = mkt_accounts(&env, 2);
     let fake_market = Pubkey::new_unique();
     let meta = pda(&[verdict::MARKET_META_SEED, fake_market.as_ref()]);
-    let mut metas = verdict::accounts::CreateMarket {
-        creator: creator.pubkey(),
-        config: pda(&[verdict::CONFIG_SEED]),
-        authority: pda(&[verdict::AUTHORITY_SEED]),
-        market_meta: meta,
-        escrow: pda(&[verdict::ESCROW_SEED, meta.as_ref()]),
-        collateral_mint: env.mint,
+    let authority = pda(&[verdict::AUTHORITY_SEED, fake_market.as_ref()]);
+    let spoof = Mkt {
         pm_market: fake_market,
-        yes_mint,
-        no_mint,
-        pm_vault: pm_amm::vault_pda(&pm_market),
-        yes_metadata: pm_amm::metadata_pda(&yes_mint),
-        no_metadata: pm_amm::metadata_pda(&no_mint),
-        token_metadata_program: TOKEN_METADATA_PROGRAM_ID,
-        pm_amm_program: PM_AMM_PROGRAM_ID,
-        token_program: spl_token::ID,
-        system_program: system_program::ID,
-        rent: anchor_lang::prelude::rent::ID,
-    }
-    .to_account_metas(None);
-    metas.push(AccountMeta::new_readonly(system_program::ID, false));
+        meta,
+        escrow: pda(&[verdict::ESCROW_SEED, meta.as_ref()]),
+        authority,
+        fee_account: get_associated_token_address(&authority, &env.mint),
+        ..real
+    };
     let ix = Instruction::new_with_bytes(
         verdict::id(),
         &verdict::instruction::CreateMarket {
             market_id: 2,
-            end_ts,
+            end_ts: now(&env) + 600,
             question: "q".into(),
             rules: "".into(),
             initial_price_bps: 5000,
         }
         .data(),
-        metas,
+        create_market_metas(&env, &creator.pubkey(), &spoof),
     );
-    assert!(send(&mut env, vec![ix], &creator, &[]).is_err(), "spoofed pm market rejected");
+    assert_err(send(&mut env, vec![ix], &creator, &[]), VerdictError::BadPmAmmAccount);
 }

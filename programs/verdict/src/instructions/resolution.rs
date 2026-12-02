@@ -1,4 +1,4 @@
-//! Optimistic resolution: propose -> (challenge) -> finalize.
+//! Optimistic resolution: propose -> (challenge -> jury) -> finalize / abort.
 use anchor_lang::prelude::*;
 use anchor_spl::token::{self, Token, TokenAccount, Transfer};
 
@@ -6,10 +6,10 @@ use crate::{
     constants::*,
     error::VerdictError,
     pm_amm,
-    state::{Config, MarketMeta, MarketStatus, Outcome},
+    state::{DisputeAborted, Juror, MarketMeta, MarketResolved, MarketStatus, Outcome},
 };
 
-fn deposit_bond<'info>(
+fn deposit<'info>(
     from: &Account<'info, TokenAccount>,
     to: &Account<'info, TokenAccount>,
     owner: &Signer<'info>,
@@ -55,12 +55,40 @@ pub(crate) fn pay_from_escrow<'info>(
     )
 }
 
+/// Bond scales with the money at stake in the pm-AMM pool, so lying on a big
+/// market costs proportionally more.
+pub fn compute_bond(meta: &MarketMeta, vault_balance: u64) -> Result<u64> {
+    let scaled = (vault_balance as u128)
+        .checked_mul(meta.bond_bps as u128)
+        .ok_or(VerdictError::MathOverflow)?
+        / 10_000u128;
+    let scaled = u64::try_from(scaled).unwrap_or(u64::MAX);
+    Ok(scaled.clamp(meta.min_bond, meta.max_bond))
+}
+
+/// A dispute is decided when quorum is reached and there is a strict majority.
+pub fn decision(meta: &MarketMeta) -> Option<(Outcome, u32)> {
+    let total = meta.votes_yes.saturating_add(meta.votes_no);
+    if total < meta.min_votes || meta.votes_yes == meta.votes_no {
+        return None;
+    }
+    Some(if meta.votes_yes > meta.votes_no {
+        (Outcome::Yes, meta.votes_yes)
+    } else {
+        (Outcome::No, meta.votes_no)
+    })
+}
+
 // ---------------------------------------------------------------- propose
 
 #[derive(Accounts)]
 pub struct Propose<'info> {
     #[account(mut)]
     pub proposer: Signer<'info>,
+    /// Proposers must be verified humans (one juror wallet per human), so they
+    /// can't also vote in their own dispute from a second wallet.
+    #[account(seeds = [JUROR_SEED, proposer.key().as_ref()], bump = proposer_juror.bump)]
+    pub proposer_juror: Box<Account<'info, Juror>>,
     #[account(
         mut,
         seeds = [MARKET_META_SEED, market_meta.pm_market.as_ref()],
@@ -69,30 +97,34 @@ pub struct Propose<'info> {
     pub market_meta: Box<Account<'info, MarketMeta>>,
     #[account(mut, seeds = [ESCROW_SEED, market_meta.key().as_ref()], bump = market_meta.escrow_bump)]
     pub escrow: Box<Account<'info, TokenAccount>>,
-    #[account(
-        mut,
-        token::mint = escrow.mint,
-        token::authority = proposer,
-    )]
+    /// pm-AMM collateral vault of this market, read to size the bond.
+    #[account(address = market_meta.pm_vault @ VerdictError::BadPmAmmAccount)]
+    pub pm_vault: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = escrow.mint, token::authority = proposer)]
     pub proposer_token: Box<Account<'info, TokenAccount>>,
     pub token_program: Program<'info, Token>,
 }
 
 pub fn handle_propose(ctx: Context<Propose>, outcome: Outcome) -> Result<()> {
     let now = Clock::get()?.unix_timestamp;
-    let meta = &mut ctx.accounts.market_meta;
-    require!(meta.status == MarketStatus::Open, VerdictError::WrongStatus);
-    require!(now >= meta.end_ts, VerdictError::MarketNotEnded);
+    let bond = {
+        let meta = &ctx.accounts.market_meta;
+        require!(meta.status == MarketStatus::Open, VerdictError::WrongStatus);
+        require!(now >= meta.end_ts, VerdictError::MarketNotEnded);
+        compute_bond(meta, ctx.accounts.pm_vault.amount)?
+    };
 
-    deposit_bond(
+    deposit(
         &ctx.accounts.proposer_token,
         &ctx.accounts.escrow,
         &ctx.accounts.proposer,
         &ctx.accounts.token_program,
-        meta.bond_amount,
+        bond,
     )?;
 
+    let meta = &mut ctx.accounts.market_meta;
     meta.status = MarketStatus::Proposed;
+    meta.bond_amount = bond;
     meta.proposer = ctx.accounts.proposer.key();
     meta.proposed_outcome = outcome;
     meta.proposal_ts = now;
@@ -105,6 +137,8 @@ pub fn handle_propose(ctx: Context<Propose>, outcome: Outcome) -> Result<()> {
 pub struct Challenge<'info> {
     #[account(mut)]
     pub challenger: Signer<'info>,
+    #[account(seeds = [JUROR_SEED, challenger.key().as_ref()], bump = challenger_juror.bump)]
+    pub challenger_juror: Box<Account<'info, Juror>>,
     #[account(
         mut,
         seeds = [MARKET_META_SEED, market_meta.pm_market.as_ref()],
@@ -113,41 +147,39 @@ pub struct Challenge<'info> {
     pub market_meta: Box<Account<'info, MarketMeta>>,
     #[account(mut, seeds = [ESCROW_SEED, market_meta.key().as_ref()], bump = market_meta.escrow_bump)]
     pub escrow: Box<Account<'info, TokenAccount>>,
-    #[account(
-        mut,
-        token::mint = escrow.mint,
-        token::authority = challenger,
-    )]
+    #[account(mut, token::mint = escrow.mint, token::authority = challenger)]
     pub challenger_token: Box<Account<'info, TokenAccount>>,
     pub token_program: Program<'info, Token>,
 }
 
 pub fn handle_challenge(ctx: Context<Challenge>) -> Result<()> {
     let now = Clock::get()?.unix_timestamp;
-    let meta = &mut ctx.accounts.market_meta;
-    require!(meta.status == MarketStatus::Proposed, VerdictError::WrongStatus);
-    require!(
-        now < meta.proposal_ts + meta.liveness_secs,
-        VerdictError::ChallengeWindowClosed
-    );
-    require_keys_neq!(
-        ctx.accounts.challenger.key(),
-        meta.proposer,
-        VerdictError::SelfChallenge
-    );
+    let bond = {
+        let meta = &ctx.accounts.market_meta;
+        require!(meta.status == MarketStatus::Proposed, VerdictError::WrongStatus);
+        let window_end = meta
+            .proposal_ts
+            .checked_add(meta.liveness_secs)
+            .ok_or(VerdictError::MathOverflow)?;
+        require!(now < window_end, VerdictError::ChallengeWindowClosed);
+        require_keys_neq!(ctx.accounts.challenger.key(), meta.proposer, VerdictError::SelfChallenge);
+        meta.bond_amount
+    };
 
-    deposit_bond(
+    deposit(
         &ctx.accounts.challenger_token,
         &ctx.accounts.escrow,
         &ctx.accounts.challenger,
         &ctx.accounts.token_program,
-        meta.bond_amount,
+        bond,
     )?;
 
+    let meta = &mut ctx.accounts.market_meta;
     meta.status = MarketStatus::Disputed;
     meta.disputed = true;
     meta.challenger = ctx.accounts.challenger.key();
-    meta.dispute_end_ts = now + meta.vote_secs;
+    meta.dispute_end_ts = now.checked_add(meta.vote_secs).ok_or(VerdictError::MathOverflow)?;
+    meta.extensions = 0;
     Ok(())
 }
 
@@ -157,8 +189,6 @@ pub fn handle_challenge(ctx: Context<Challenge>) -> Result<()> {
 pub struct Finalize<'info> {
     /// Anyone can crank finalization.
     pub cranker: Signer<'info>,
-    #[account(seeds = [CONFIG_SEED], bump = config.bump)]
-    pub config: Box<Account<'info, Config>>,
     #[account(
         mut,
         seeds = [MARKET_META_SEED, market_meta.pm_market.as_ref()],
@@ -167,12 +197,22 @@ pub struct Finalize<'info> {
     pub market_meta: Box<Account<'info, MarketMeta>>,
     #[account(mut, seeds = [ESCROW_SEED, market_meta.key().as_ref()], bump = market_meta.escrow_bump)]
     pub escrow: Box<Account<'info, TokenAccount>>,
-    /// Receives the winning party's bond (+ reward). Must belong to the winner.
+    /// Receives the winning party's bond (+ bounty if undisputed). Must belong to the winner.
     #[account(mut, token::mint = escrow.mint)]
     pub winner_token: Box<Account<'info, TokenAccount>>,
-    /// CHECK: seeds-checked authority PDA, signs the pm-AMM resolve.
-    #[account(seeds = [AUTHORITY_SEED], bump = config.authority_bump)]
+    /// CHECK: seeds-checked per-market authority PDA; signs the pm-AMM resolve and the fee sweep.
+    #[account(
+        seeds = [AUTHORITY_SEED, market_meta.pm_market.as_ref()],
+        bump = market_meta.authority_bump
+    )]
     pub authority: UncheckedAccount<'info>,
+    /// This market's pm-AMM creator-fee account (authority's ATA), swept into the bounty.
+    #[account(
+        mut,
+        associated_token::mint = escrow.mint,
+        associated_token::authority = authority,
+    )]
+    pub fee_account: Box<Account<'info, TokenAccount>>,
     /// CHECK: must equal market_meta.pm_market.
     #[account(mut, address = market_meta.pm_market @ VerdictError::BadPmAmmAccount)]
     pub pm_market: UncheckedAccount<'info>,
@@ -185,74 +225,170 @@ pub struct Finalize<'info> {
 pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
     let now = Clock::get()?.unix_timestamp;
     let meta = &ctx.accounts.market_meta;
+    let bond = meta.bond_amount;
 
-    let (outcome, winner, payout, juror_pool, majority) = match meta.status {
+    // (outcome, winner, winner_payout_from_bonds, juror_pool_from_bonds, majority, disputed)
+    let (outcome, winner, bond_payout, bond_pool, majority, disputed) = match meta.status {
         MarketStatus::Proposed => {
-            require!(
-                now >= meta.proposal_ts + meta.liveness_secs,
-                VerdictError::ChallengeWindowOpen
-            );
-            (meta.proposed_outcome, meta.proposer, meta.bond_amount, 0u64, 0u32)
+            let window_end = meta
+                .proposal_ts
+                .checked_add(meta.liveness_secs)
+                .ok_or(VerdictError::MathOverflow)?;
+            require!(now >= window_end, VerdictError::ChallengeWindowOpen);
+            (meta.proposed_outcome, meta.proposer, bond, 0u64, 0u32, false)
         }
         MarketStatus::Disputed => {
             require!(now >= meta.dispute_end_ts, VerdictError::VotingOpen);
-            if meta.votes_yes == meta.votes_no {
-                // Tie (or nobody voted): extend voting instead of guessing.
-                let meta = &mut ctx.accounts.market_meta;
-                meta.dispute_end_ts = now + meta.vote_secs;
-                msg!("Tie: voting extended until {}", meta.dispute_end_ts);
-                return Ok(());
+            match decision(meta) {
+                Some((outcome, majority)) => {
+                    let winner = if outcome == meta.proposed_outcome {
+                        meta.proposer
+                    } else {
+                        meta.challenger
+                    };
+                    // Winner: own bond + half the loser's. Majority jurors share the other half.
+                    let half = bond / 2;
+                    let payout = bond.checked_add(half).ok_or(VerdictError::MathOverflow)?;
+                    (outcome, winner, payout, bond - half, majority, true)
+                }
+                None => {
+                    require!(meta.extensions < meta.max_extensions, VerdictError::NoDecision);
+                    // No quorum or a tie: give jurors more time, a bounded number of times.
+                    let meta = &mut ctx.accounts.market_meta;
+                    meta.extensions += 1;
+                    meta.dispute_end_ts =
+                        now.checked_add(meta.vote_secs).ok_or(VerdictError::MathOverflow)?;
+                    msg!("No decision: voting extended until {}", meta.dispute_end_ts);
+                    return Ok(());
+                }
             }
-            let (outcome, majority) = if meta.votes_yes > meta.votes_no {
-                (Outcome::Yes, meta.votes_yes)
-            } else {
-                (Outcome::No, meta.votes_no)
-            };
-            let winner = if outcome == meta.proposed_outcome {
-                meta.proposer
-            } else {
-                meta.challenger
-            };
-            // Winner: own bond + half the loser's. Majority jurors share the other half.
-            let half = meta.bond_amount / 2;
-            let juror_pool = meta.bond_amount - half;
-            let payout = meta
-                .bond_amount
-                .checked_add(half)
-                .ok_or(VerdictError::MathOverflow)?;
-            (outcome, winner, payout, juror_pool, majority)
         }
         _ => return err!(VerdictError::WrongStatus),
     };
 
-    require_keys_eq!(
-        ctx.accounts.winner_token.owner,
-        winner,
-        VerdictError::BadTokenOwner
-    );
+    require_keys_eq!(ctx.accounts.winner_token.owner, winner, VerdictError::BadTokenOwner);
 
-    let seeds: &[&[u8]] = &[AUTHORITY_SEED, &[ctx.accounts.config.authority_bump]];
+    // Sweep this market's pm-AMM creator fees into the bounty.
+    let pm_market_key = meta.pm_market;
+    let auth_seeds: &[&[u8]] = &[AUTHORITY_SEED, pm_market_key.as_ref(), &[meta.authority_bump]];
+    let fees = ctx.accounts.fee_account.amount;
+    if fees > 0 {
+        token::transfer(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_program.key(),
+                Transfer {
+                    from: ctx.accounts.fee_account.to_account_info(),
+                    to: ctx.accounts.escrow.to_account_info(),
+                    authority: ctx.accounts.authority.to_account_info(),
+                },
+                &[auth_seeds],
+            ),
+            fees,
+        )?;
+    }
+    let bounty = meta.bounty.checked_add(fees).ok_or(VerdictError::MathOverflow)?;
+
     pm_amm::resolve_market(
         &ctx.accounts.authority.to_account_info(),
         &ctx.accounts.pm_market.to_account_info(),
         &ctx.accounts.pm_amm_program.to_account_info(),
         outcome,
-        &[seeds],
+        &[auth_seeds],
     )?;
+
+    // Undisputed: the honest proposer earns the bounty. Disputed: jurors do.
+    let (winner_payout, juror_pool) = if disputed {
+        (bond_payout, bond_pool.checked_add(bounty).ok_or(VerdictError::MathOverflow)?)
+    } else {
+        (bond_payout.checked_add(bounty).ok_or(VerdictError::MathOverflow)?, 0)
+    };
 
     pay_from_escrow(
         &ctx.accounts.market_meta,
         &ctx.accounts.escrow,
         &ctx.accounts.winner_token,
         &ctx.accounts.token_program,
-        payout,
+        winner_payout,
     )?;
 
+    let meta_key = ctx.accounts.market_meta.key();
     let meta = &mut ctx.accounts.market_meta;
     meta.status = MarketStatus::Resolved;
     meta.final_outcome = outcome;
     meta.resolved_ts = now;
+    meta.bounty = bounty;
     meta.juror_pool = juror_pool;
     meta.majority_votes = majority;
+    emit!(MarketResolved {
+        market_meta: meta_key,
+        pm_market: meta.pm_market,
+        outcome,
+        disputed,
+        votes_yes: meta.votes_yes,
+        votes_no: meta.votes_no,
+    });
+    Ok(())
+}
+
+// ---------------------------------------------------------- abort_dispute
+
+#[derive(Accounts)]
+pub struct AbortDispute<'info> {
+    pub cranker: Signer<'info>,
+    #[account(
+        mut,
+        seeds = [MARKET_META_SEED, market_meta.pm_market.as_ref()],
+        bump = market_meta.bump
+    )]
+    pub market_meta: Box<Account<'info, MarketMeta>>,
+    #[account(mut, seeds = [ESCROW_SEED, market_meta.key().as_ref()], bump = market_meta.escrow_bump)]
+    pub escrow: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = escrow.mint)]
+    pub proposer_token: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = escrow.mint)]
+    pub challenger_token: Box<Account<'info, TokenAccount>>,
+    pub token_program: Program<'info, Token>,
+}
+
+/// A dispute that never reached a decision after all extensions: refund both
+/// bonds and reopen the market for a fresh proposal (new voting round).
+pub fn handle_abort_dispute(ctx: Context<AbortDispute>) -> Result<()> {
+    let now = Clock::get()?.unix_timestamp;
+    let meta = &ctx.accounts.market_meta;
+    require!(meta.status == MarketStatus::Disputed, VerdictError::WrongStatus);
+    require!(now >= meta.dispute_end_ts, VerdictError::VotingOpen);
+    require!(
+        decision(meta).is_none() && meta.extensions >= meta.max_extensions,
+        VerdictError::CannotAbortYet
+    );
+    require_keys_eq!(ctx.accounts.proposer_token.owner, meta.proposer, VerdictError::BadTokenOwner);
+    require_keys_eq!(
+        ctx.accounts.challenger_token.owner,
+        meta.challenger,
+        VerdictError::BadTokenOwner
+    );
+    let bond = meta.bond_amount;
+    pay_from_escrow(meta, &ctx.accounts.escrow, &ctx.accounts.proposer_token, &ctx.accounts.token_program, bond)?;
+    pay_from_escrow(meta, &ctx.accounts.escrow, &ctx.accounts.challenger_token, &ctx.accounts.token_program, bond)?;
+
+    let meta_key = ctx.accounts.market_meta.key();
+    let meta = &mut ctx.accounts.market_meta;
+    emit!(DisputeAborted {
+        market_meta: meta_key,
+        round: meta.round,
+        votes_yes: meta.votes_yes,
+        votes_no: meta.votes_no,
+    });
+    meta.status = MarketStatus::Open;
+    meta.round = meta.round.checked_add(1).ok_or(VerdictError::MathOverflow)?;
+    meta.bond_amount = 0;
+    meta.proposer = Pubkey::default();
+    meta.challenger = Pubkey::default();
+    meta.proposal_ts = 0;
+    meta.dispute_end_ts = 0;
+    meta.votes_yes = 0;
+    meta.votes_no = 0;
+    meta.extensions = 0;
+    meta.disputed = false;
     Ok(())
 }

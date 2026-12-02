@@ -9,7 +9,7 @@ use crate::{
     constants::*,
     error::VerdictError,
     instructions::resolution::pay_from_escrow,
-    state::{Config, Juror, MarketMeta, MarketStatus, Nullifier, Outcome, Vote},
+    state::{Config, Juror, JurorRegistered, MarketMeta, MarketStatus, Nullifier, Outcome, Vote},
 };
 
 // --------------------------------------------------------- register_juror
@@ -48,7 +48,12 @@ pub struct RegisterJuror<'info> {
     pub system_program: Program<'info, System>,
 }
 
-pub fn handle_register_juror(ctx: Context<RegisterJuror>, nullifier_hash: [u8; 32]) -> Result<()> {
+pub fn handle_register_juror(
+    ctx: Context<RegisterJuror>,
+    nullifier_hash: [u8; 32],
+    proof: Vec<u8>,
+) -> Result<()> {
+    require!(proof.len() <= MAX_PROOF_LEN, VerdictError::ProofTooLong);
     let wallet = ctx.accounts.wallet.key();
     ctx.accounts.nullifier.wallet = wallet;
     ctx.accounts.nullifier.bump = ctx.bumps.nullifier;
@@ -62,6 +67,9 @@ pub fn handle_register_juror(ctx: Context<RegisterJuror>, nullifier_hash: [u8; 3
 
     let config = &mut ctx.accounts.config;
     config.juror_count = config.juror_count.checked_add(1).ok_or(VerdictError::MathOverflow)?;
+
+    // Publish what the attester checked, so every registration can be audited.
+    emit!(JurorRegistered { wallet, nullifier_hash, proof });
     Ok(())
 }
 
@@ -87,7 +95,7 @@ pub struct CastVote<'info> {
         init,
         payer = voter,
         space = 8 + Vote::INIT_SPACE,
-        seeds = [VOTE_SEED, market_meta.key().as_ref(), voter.key().as_ref()],
+        seeds = [VOTE_SEED, market_meta.key().as_ref(), &[market_meta.round], voter.key().as_ref()],
         bump
     )]
     pub vote: Box<Account<'info, Vote>>,
@@ -119,8 +127,14 @@ pub fn handle_vote(ctx: Context<CastVote>, outcome: Outcome) -> Result<()> {
         voter != meta.proposer && voter != meta.challenger,
         VerdictError::PartyCannotVote
     );
+    // No just-in-time jurors: only humans registered before the proposal can judge it.
+    require!(
+        ctx.accounts.juror.registered_ts < meta.proposal_ts,
+        VerdictError::RegisteredTooLate
+    );
 
-    // Conflict-of-interest guard: a juror with a live position can't judge it.
+    // Conflict-of-interest guard (best effort): a juror holding YES/NO tokens in
+    // their wallet's associated accounts can't judge this market.
     require_keys_eq!(
         ctx.accounts.voter_yes_ata.key(),
         get_associated_token_address(&voter, &meta.yes_mint),
@@ -144,6 +158,7 @@ pub fn handle_vote(ctx: Context<CastVote>, outcome: Outcome) -> Result<()> {
     let vote = &mut ctx.accounts.vote;
     vote.market_meta = meta.key();
     vote.juror = voter;
+    vote.round = meta.round;
     vote.outcome = outcome;
     vote.claimed = false;
     vote.bump = ctx.bumps.vote;
@@ -165,7 +180,7 @@ pub struct ClaimJurorReward<'info> {
     pub market_meta: Box<Account<'info, MarketMeta>>,
     #[account(
         mut,
-        seeds = [VOTE_SEED, market_meta.key().as_ref(), voter.key().as_ref()],
+        seeds = [VOTE_SEED, market_meta.key().as_ref(), &[market_meta.round], voter.key().as_ref()],
         bump = vote.bump
     )]
     pub vote: Box<Account<'info, Vote>>,

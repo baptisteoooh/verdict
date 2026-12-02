@@ -1,5 +1,8 @@
 use anchor_lang::{prelude::*, system_program};
-use anchor_spl::token::{Mint, Token, TokenAccount};
+use anchor_spl::{
+    associated_token::AssociatedToken,
+    token::{self, Mint, Token, TokenAccount, Transfer},
+};
 
 use crate::{
     constants::*,
@@ -9,15 +12,22 @@ use crate::{
 };
 
 #[derive(Accounts)]
-#[instruction(market_id: u64)]
 pub struct CreateMarket<'info> {
     #[account(mut)]
     pub creator: Signer<'info>,
     #[account(mut, seeds = [CONFIG_SEED], bump = config.bump)]
     pub config: Box<Account<'info, Config>>,
-    /// Data-less PDA that is the pm-AMM `authority` of every Verdict market.
-    #[account(mut, seeds = [AUTHORITY_SEED], bump = config.authority_bump)]
+    /// Data-less PDA, one per market: the pm-AMM `authority` of this market.
+    #[account(mut, seeds = [AUTHORITY_SEED, pm_market.key().as_ref()], bump)]
     pub authority: SystemAccount<'info>,
+    /// Receives this market's pm-AMM creator fees (pm-AMM pays them to the authority's ATA).
+    #[account(
+        init,
+        payer = creator,
+        associated_token::mint = collateral_mint,
+        associated_token::authority = authority,
+    )]
+    pub fee_account: Box<Account<'info, TokenAccount>>,
     #[account(
         init,
         payer = creator,
@@ -26,7 +36,7 @@ pub struct CreateMarket<'info> {
         bump
     )]
     pub market_meta: Box<Account<'info, MarketMeta>>,
-    /// Holds proposer/challenger bonds for this market.
+    /// Holds bonds and the resolution bounty for this market.
     #[account(
         init,
         payer = creator,
@@ -64,6 +74,7 @@ pub struct CreateMarket<'info> {
     #[account(address = PM_AMM_PROGRAM_ID)]
     pub pm_amm_program: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
     pub system_program: Program<'info, System>,
     pub rent: Sysvar<'info, Rent>,
 }
@@ -78,7 +89,7 @@ pub fn handle_create_market(
 ) -> Result<()> {
     let now = Clock::get()?.unix_timestamp;
     require!(
-        end_ts > now + PM_AMM_MIN_DURATION_SECS,
+        end_ts > now.checked_add(PM_AMM_MIN_DURATION_SECS).ok_or(VerdictError::MathOverflow)?,
         VerdictError::MarketTooShort
     );
     require!(
@@ -93,13 +104,10 @@ pub fn handle_create_market(
     require_keys_eq!(pm_market_key, expected_market, VerdictError::BadPmAmmAccount);
     let yes_mint = pm_amm::yes_mint_pda(&pm_market_key);
     let no_mint = pm_amm::no_mint_pda(&pm_market_key);
+    let pm_vault = pm_amm::vault_pda(&pm_market_key);
     require_keys_eq!(ctx.accounts.yes_mint.key(), yes_mint, VerdictError::BadPmAmmAccount);
     require_keys_eq!(ctx.accounts.no_mint.key(), no_mint, VerdictError::BadPmAmmAccount);
-    require_keys_eq!(
-        ctx.accounts.pm_vault.key(),
-        pm_amm::vault_pda(&pm_market_key),
-        VerdictError::BadPmAmmAccount
-    );
+    require_keys_eq!(ctx.accounts.pm_vault.key(), pm_vault, VerdictError::BadPmAmmAccount);
     require_keys_eq!(
         ctx.accounts.yes_metadata.key(),
         pm_amm::metadata_pda(&yes_mint),
@@ -111,7 +119,7 @@ pub fn handle_create_market(
         VerdictError::BadPmAmmAccount
     );
 
-    // Creator funds the authority PDA so it can pay pm-AMM's rent.
+    // Creator funds this market's authority PDA so it can pay pm-AMM's rent.
     let funding = ctx.accounts.config.market_funding_lamports;
     if funding > 0 {
         system_program::transfer(
@@ -126,8 +134,8 @@ pub fn handle_create_market(
         )?;
     }
 
-    let authority_bump = ctx.accounts.config.authority_bump;
-    let seeds: &[&[u8]] = &[AUTHORITY_SEED, &[authority_bump]];
+    let authority_bump = ctx.bumps.authority;
+    let seeds: &[&[u8]] = &[AUTHORITY_SEED, pm_market_key.as_ref(), &[authority_bump]];
     let authority_info = ctx.accounts.authority.to_account_info();
     let pm_market_info = ctx.accounts.pm_market.to_account_info();
     let collateral_info = ctx.accounts.collateral_mint.to_account_info();
@@ -173,13 +181,19 @@ pub fn handle_create_market(
     meta.creator = ctx.accounts.creator.key();
     meta.yes_mint = yes_mint;
     meta.no_mint = no_mint;
+    meta.pm_vault = pm_vault;
     meta.end_ts = end_ts;
     meta.question = question;
     meta.rules = rules;
     meta.status = MarketStatus::Open;
-    meta.bond_amount = config.bond_amount;
+    meta.min_bond = config.min_bond;
+    meta.max_bond = config.max_bond;
+    meta.bond_bps = config.bond_bps;
     meta.liveness_secs = config.liveness_secs;
     meta.vote_secs = config.vote_secs;
+    meta.min_votes = config.min_votes;
+    meta.max_extensions = config.max_extensions;
+    meta.bond_amount = 0;
     meta.proposer = Pubkey::default();
     meta.proposed_outcome = Outcome::Yes;
     meta.proposal_ts = 0;
@@ -187,12 +201,57 @@ pub fn handle_create_market(
     meta.dispute_end_ts = 0;
     meta.votes_yes = 0;
     meta.votes_no = 0;
+    meta.round = 0;
+    meta.extensions = 0;
     meta.final_outcome = Outcome::Yes;
     meta.resolved_ts = 0;
     meta.disputed = false;
+    meta.bounty = 0;
     meta.juror_pool = 0;
     meta.majority_votes = 0;
     meta.bump = ctx.bumps.market_meta;
     meta.escrow_bump = ctx.bumps.escrow;
+    meta.authority_bump = authority_bump;
+    Ok(())
+}
+
+// ------------------------------------------------------------- fund_bounty
+
+#[derive(Accounts)]
+pub struct FundBounty<'info> {
+    pub funder: Signer<'info>,
+    #[account(
+        mut,
+        seeds = [MARKET_META_SEED, market_meta.pm_market.as_ref()],
+        bump = market_meta.bump
+    )]
+    pub market_meta: Box<Account<'info, MarketMeta>>,
+    #[account(mut, seeds = [ESCROW_SEED, market_meta.key().as_ref()], bump = market_meta.escrow_bump)]
+    pub escrow: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = escrow.mint, token::authority = funder)]
+    pub funder_token: Box<Account<'info, TokenAccount>>,
+    pub token_program: Program<'info, Token>,
+}
+
+/// Anyone (typically the creator) can add a resolution bounty, paid to whoever
+/// resolves the market honestly (undisputed proposer, or majority jurors).
+pub fn handle_fund_bounty(ctx: Context<FundBounty>, amount: u64) -> Result<()> {
+    require!(
+        ctx.accounts.market_meta.status != MarketStatus::Resolved,
+        VerdictError::WrongStatus
+    );
+    token::transfer(
+        CpiContext::new(
+            ctx.accounts.token_program.key(),
+            Transfer {
+                from: ctx.accounts.funder_token.to_account_info(),
+                to: ctx.accounts.escrow.to_account_info(),
+                authority: ctx.accounts.funder.to_account_info(),
+            },
+        ),
+        amount,
+    )?;
+    let meta = &mut ctx.accounts.market_meta;
+    meta.bounty = meta.bounty.checked_add(amount).ok_or(VerdictError::MathOverflow)?;
     Ok(())
 }

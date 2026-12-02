@@ -1,9 +1,11 @@
 //! Verdict — trustworthy resolution for pm-AMM prediction markets.
 //!
 //! Markets are created through Verdict, which becomes their pm-AMM resolution
-//! authority. Outcomes are settled optimistically (bonded proposal + challenge
-//! window); challenged outcomes go to a jury of World ID–verified humans who
-//! hold no position in the market.
+//! authority (one PDA per market). Outcomes are settled optimistically: a
+//! verified human proposes with a bond scaled to the pool, anyone verified can
+//! challenge with an equal bond, and disputes go to a quorum of World ID–verified
+//! jurors registered before the proposal and holding no position in the market.
+//! The market's own trading fees fund the honest resolver.
 pub mod constants;
 pub mod error;
 pub mod instructions;
@@ -16,7 +18,7 @@ pub use constants::*;
 pub use instructions::*;
 pub use state::*;
 
-declare_id!("HiZzt41prTZDfDNpb4SzkbC7zRiioL3SAKpxieT6agau");
+declare_id!("9RxHa1XRtmFbzRuZfdUUgisyDzkNayaqYKJXthdFJ2Po");
 
 #[program]
 pub mod verdict {
@@ -48,6 +50,10 @@ pub mod verdict {
         )
     }
 
+    pub fn fund_bounty(ctx: Context<FundBounty>, amount: u64) -> Result<()> {
+        instructions::create_market::handle_fund_bounty(ctx, amount)
+    }
+
     pub fn propose(ctx: Context<Propose>, outcome: Outcome) -> Result<()> {
         instructions::resolution::handle_propose(ctx, outcome)
     }
@@ -60,8 +66,16 @@ pub mod verdict {
         instructions::resolution::handle_finalize(ctx)
     }
 
-    pub fn register_juror(ctx: Context<RegisterJuror>, nullifier_hash: [u8; 32]) -> Result<()> {
-        instructions::jury::handle_register_juror(ctx, nullifier_hash)
+    pub fn abort_dispute(ctx: Context<AbortDispute>) -> Result<()> {
+        instructions::resolution::handle_abort_dispute(ctx)
+    }
+
+    pub fn register_juror(
+        ctx: Context<RegisterJuror>,
+        nullifier_hash: [u8; 32],
+        proof: Vec<u8>,
+    ) -> Result<()> {
+        instructions::jury::handle_register_juror(ctx, nullifier_hash, proof)
     }
 
     pub fn vote(ctx: Context<CastVote>, outcome: Outcome) -> Result<()> {

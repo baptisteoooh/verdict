@@ -11,6 +11,7 @@ const RPC_URL = process.env.RPC_URL || "https://api.devnet.solana.com";
 const PM_AMM = new PublicKey("GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y");
 const METAPLEX = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
 const TOKEN = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+const ATA = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 const idl = JSON.parse(fs.readFileSync(process.env.IDL_PATH || "./verdict.json", "utf8"));
 
 const [question, rules = "", duration = "420", priceBps = "5000"] = process.argv.slice(2);
@@ -33,6 +34,9 @@ const [question, rules = "", duration = "420", priceBps = "5000"] = process.argv
   const config = pda([Buffer.from("config")]);
   const cfg = await program.account.config.fetch(config);
   const marketMeta = pda([Buffer.from("meta"), pmMarket.toBuffer()]);
+  // One resolution-authority PDA per market; its mUSDC ATA collects pm-AMM creator fees.
+  const authority = pda([Buffer.from("authority"), pmMarket.toBuffer()]);
+  const feeAccount = pda([authority.toBuffer(), TOKEN.toBuffer(), cfg.collateralMint.toBuffer()], ATA);
   const endTs = new anchor.BN(Math.floor(Date.now() / 1000) + Number(duration));
 
   const sig = await program.methods
@@ -40,7 +44,8 @@ const [question, rules = "", duration = "420", priceBps = "5000"] = process.argv
     .accounts({
       creator: creator.publicKey,
       config,
-      authority: pda([Buffer.from("authority")]),
+      authority,
+      feeAccount,
       marketMeta,
       escrow: pda([Buffer.from("escrow"), marketMeta.toBuffer()]),
       collateralMint: cfg.collateralMint,
@@ -53,6 +58,7 @@ const [question, rules = "", duration = "420", priceBps = "5000"] = process.argv
       tokenMetadataProgram: METAPLEX,
       pmAmmProgram: PM_AMM,
       tokenProgram: TOKEN,
+      associatedTokenProgram: ATA,
       systemProgram: SystemProgram.programId,
       rent: SYSVAR_RENT_PUBKEY,
     })
@@ -65,7 +71,8 @@ const [question, rules = "", duration = "420", priceBps = "5000"] = process.argv
     pmMarket: pmMarket.toBase58(),
     marketMeta: marketMeta.toBase58(),
     pmAuthority: new PublicKey(info.data.subarray(8, 40)).toBase58(),
-    verdictAuthority: pda([Buffer.from("authority")]).toBase58(),
+    verdictAuthority: authority.toBase58(),
+    feeAccount: feeAccount.toBase58(),
     endTs: endTs.toString(),
   });
 })().catch((e) => {
