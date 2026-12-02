@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
-import { IDKitRequestWidget, orbLegacy, type IDKitResult, type RpContext } from "@worldcoin/idkit";
+import { IDKitErrorCodes, IDKitRequestWidget, orbLegacy, type IDKitResult, type RpContext } from "@worldcoin/idkit";
 import { WORLD_ACTION, WORLD_APP_ID, WORLD_ENV } from "@/lib/constants";
 
 export interface RegisterResponse {
@@ -47,17 +47,27 @@ export function WorldIdButton({
   }
 
   async function handleVerify(result: IDKitResult) {
-    const res = await fetch("/api/juror/register", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ wallet, result }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      onError(data.error ?? "Verification failed.");
-      throw new Error(data.error ?? "Verification failed.");
+    let message: string;
+    try {
+      const res = await fetch("/api/juror/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wallet, result }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.tx) {
+        pending.current = data as RegisterResponse;
+        return;
+      }
+      message = data.error ?? `Verification failed (${res.status}).`;
+    } catch (e) {
+      message = e instanceof Error ? e.message : String(e);
     }
-    pending.current = data as RegisterResponse;
+    // The widget only shows a generic "contact the website owner" screen and
+    // sits above the toasts: close it so the server's reason is visible.
+    onError(message);
+    setOpen(false);
+    throw new Error(message);
   }
 
   return (
@@ -80,7 +90,10 @@ export function WorldIdButton({
             if (pending.current) onRegistered(pending.current);
             pending.current = null;
           }}
-          onError={(code) => onError(`World ID error: ${code}`)}
+          onError={(code) => {
+            // Server rejections are already reported by handleVerify.
+            if (code !== IDKitErrorCodes.FailedByHostApp) onError(`World ID error: ${code}`);
+          }}
         />
       )}
     </>
