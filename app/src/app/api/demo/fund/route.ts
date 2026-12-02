@@ -7,6 +7,7 @@ import { confirmByPolling } from "@/lib/tx";
 import { MUSDC_MINT } from "@/lib/constants";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 const FAUCET_URL = "https://pm-amm-devnet.vercel.app/api/faucet";
@@ -17,7 +18,7 @@ const FAUCET_URL = "https://pm-amm-devnet.vercel.app/api/faucet";
  */
 const TIERS = {
   creator: { grant: 0.08 * LAMPORTS_PER_SOL, threshold: 0.06 * LAMPORTS_PER_SOL },
-  default: { grant: 0.02 * LAMPORTS_PER_SOL, threshold: 0.015 * LAMPORTS_PER_SOL },
+  default: { grant: 0.01 * LAMPORTS_PER_SOL, threshold: 0.008 * LAMPORTS_PER_SOL },
 } as const;
 /** Only wallets below this get a faucet request (the faucet gives 1,000). */
 const MUSDC_THRESHOLD = BigInt(100_000_000); // 100 mUSDC (6 dp)
@@ -25,10 +26,10 @@ const MUSDC_THRESHOLD = BigInt(100_000_000); // 100 mUSDC (6 dp)
 const FUNDER_RESERVE = 0.1 * LAMPORTS_PER_SOL;
 
 // Shared across instances when Upstash/Vercel KV is configured, per instance otherwise.
-const PER_IP: Limit = { name: "fund-ip", max: 15, windowMs: 10 * 60_000 };
+const PER_IP: Limit = { name: "fund-ip", max: 40, windowMs: 10 * 60_000 };
 const PER_WALLET_COOLDOWN: Limit = { name: "fund-wallet-cd", max: 1, windowMs: 45_000 };
-const GLOBAL_SOL_HOUR: Limit = { name: "fund-sol-hour", max: 50, windowMs: 60 * 60_000 }; // ≤ 1 SOL / hour
-const GLOBAL_SOL_DAY: Limit = { name: "fund-sol-day", max: 150, windowMs: 24 * 60 * 60_000 }; // ≤ 3 SOL / day
+const GLOBAL_SOL_HOUR: Limit = { name: "fund-sol-hour", max: 100, windowMs: 60 * 60_000 }; // ≤ 1 SOL / hour of 0.01 grants
+const GLOBAL_SOL_DAY: Limit = { name: "fund-sol-day", max: 300, windowMs: 24 * 60 * 60_000 }; // ≤ 3 SOL / day of 0.01 grants
 const GLOBAL_CREATOR_HOUR: Limit = { name: "fund-creator-hour", max: 10, windowMs: 60 * 60_000 }; // ≤ 0.8 SOL / hour
 /** Lifetime SOL grants per wallet (30-day window ≈ the life of a demo persona). */
 const WALLET_SOL_LIFETIME: Limit = { name: "fund-sol-wallet", max: 4, windowMs: 30 * 24 * 60 * 60_000 };
@@ -41,7 +42,7 @@ interface FundResponse {
 }
 
 /**
- * Tops up a demo wallet on devnet: 0.02 SOL if it holds < 0.015 SOL (0.08 / 0.06 for the
+ * Tops up a demo wallet on devnet: 0.01 SOL if it holds < 0.008 SOL (0.08 / 0.06 for the
  * `tier: "creator"` persona), and a
  * 1,000 mUSDC faucet request if it holds < 100 mUSDC.
  */

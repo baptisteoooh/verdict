@@ -3,6 +3,7 @@ import { clientIp, guardPost } from "@/lib/server/guard";
 import { takeLocal } from "@/lib/server/ratelimit";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 /*
@@ -73,8 +74,10 @@ const CACHE_TTL_MS: Record<string, number> = {
 };
 
 const WINDOW_MS = 10_000;
-const MAX_PER_WINDOW = 80;
-const MAX_PER_METHOD = 35;
+/** The public devnet endpoint needs gentle pacing; a dedicated RPC (RPC_URL) gets far more room. */
+const DEDICATED = !!process.env.RPC_URL;
+const MAX_PER_WINDOW = DEDICATED ? 400 : 80;
+const MAX_PER_METHOD = DEDICATED ? 200 : 35;
 /** How long a request may wait for a pacing slot before it is refused. */
 const PACE_DEADLINE_MS = 8_000;
 const UPSTREAM_TIMEOUT_MS = 20_000;

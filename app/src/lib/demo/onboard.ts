@@ -9,7 +9,7 @@ import { PERSONAS, personaKeypair, type Persona } from "./personas";
 /** Same thresholds as /api/demo/fund: the creator persona needs SOL for market rent. */
 export const CREATOR_PERSONA = "alice";
 export const lowSolLamports = (personaId: string | undefined) =>
-  personaId === CREATOR_PERSONA ? 60_000_000 : 15_000_000;
+  personaId === CREATOR_PERSONA ? 60_000_000 : 8_000_000;
 export const LOW_MUSDC = BigInt(100_000_000);
 /** Enough SOL to pay the juror + nullifier rent and fees. */
 const MIN_SOL_TO_REGISTER = 5_000_000;
@@ -135,6 +135,10 @@ export async function ensurePersonasReady(
             .filter((x): x is string => !!x && !/Already has/.test(x))
             .join(" ");
           onEvent({ kind: "funded", persona, sol: !!r.sol?.sent, musdc: !!r.musdc?.ok, note: note || undefined });
+          // Nothing is on its way: don't wait for SOL that will never arrive.
+          if (!r.sol?.sent && lamports < MIN_SOL_TO_REGISTER) {
+            throw new Error(r.sol?.note ?? "The demo faucet couldn't send devnet SOL. Try again later or use faucet.solana.com.");
+          }
         }
       }
       for (let i = 0; i < 30 && lamports < MIN_SOL_TO_REGISTER; i++) {

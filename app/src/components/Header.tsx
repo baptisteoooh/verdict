@@ -101,6 +101,11 @@ export function Header() {
           {mounted ? <WalletMultiButton /> : <span className="wallet-placeholder" />}
         </div>
       </div>
+      {mounted && publicKey && !isDemo && (
+        <p className="small muted" style={{ margin: "4px 0 0", textAlign: "right" }}>
+          Devnet only. In Phantom: Settings → Developer Settings → Testnet Mode, then Solana Devnet.
+        </p>
+      )}
       {mounted && <DemoBar balances={bal} />}
     </header>
   );

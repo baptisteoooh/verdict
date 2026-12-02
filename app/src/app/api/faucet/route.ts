@@ -3,12 +3,13 @@ import { clientIp, guardPost, readJson } from "@/lib/server/guard";
 import { take, type Limit } from "@/lib/server/ratelimit";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 const FAUCET_URL = "https://pm-amm-devnet.vercel.app/api/faucet";
 
 // The upstream faucet allows one claim per wallet per hour; don't let one client hammer it through us.
-const PER_IP: Limit = { name: "faucet-ip", max: 6, windowMs: 60 * 60_000 };
+const PER_IP: Limit = { name: "faucet-ip", max: 20, windowMs: 60 * 60_000 };
 const PER_WALLET: Limit = { name: "faucet-wallet", max: 2, windowMs: 60 * 60_000 };
 
 const fail = (error: string, status = 400) => Response.json({ error }, { status });

@@ -9,7 +9,7 @@ World ID–verified humans with no position in the market. Solana devnet only.
 ```bash
 cd app
 npm install
-cp ../.env.example .env.local   # then fill in the server-side values (see below)
+cp .env.example .env.local   # then fill in the server-side values (see below)
 npm run dev                     # http://localhost:3000
 npm run build && npm start      # production
 npm run lint
@@ -29,15 +29,16 @@ Alice (creator & trader), Bob (proposer), Carol (challenger), Juror 1, Juror 2, 
 - Each persona is a plain devnet keypair created on first use and kept in this browser's
   `localStorage` (labelled “Demo wallet — devnet only”). It is a regular wallet-adapter
   (`src/lib/demo/DemoWalletAdapter.ts`), so every flow runs unchanged; it signs without a popup.
-- When a persona is selected and holds < 0.045 SOL or < 100 mUSDC, the app calls
-  `POST /api/demo/fund`, which sends **0.05 SOL** from `FUNDER_SECRET_KEY` (only to wallets under
-  0.045 SOL; creating a market needs ~0.04 SOL of rent) and requests 1,000 mUSDC from the pm-AMM
+- When a persona is low on SOL or holds < 100 mUSDC, the app calls `POST /api/demo/fund`, which
+  sends devnet SOL from `FUNDER_SECRET_KEY` — **0.08 SOL** to Alice (creating a market needs ~0.045 SOL
+  of rent, only if she holds < 0.06) and **0.01 SOL** to every other persona (only under 0.008) — and
+  requests 1,000 mUSDC from the pm-AMM
   devnet faucet (only for wallets under 100 mUSDC; the faucet allows one claim per wallet per hour).
   “Top up” in the bar retries by hand.
 - Abuse guards (shared across instances when Upstash/Vercel KV is configured, otherwise per
-  instance): 0.05 SOL hard cap per request, only wallets under 0.045 SOL, 45 s cooldown per wallet,
-  at most 4 SOL grants per wallet (30 days), 15 requests per IP per 10 min, 20 SOL grants per hour
-  and 60 per day globally (reserved before any network call, released if the transfer fails), the
+  instance): only the two fixed grant sizes, 45 s cooldown per wallet, at most 4 SOL grants per wallet
+  (30 days), 40 requests per IP per 10 min, 100 SOL grants per hour and 300 per day globally (10 Alice
+  grants per hour) (reserved before any network call, released if the transfer fails), the
   funder keeps a 0.1 SOL reserve, PDAs (off-curve addresses) are refused.
 - Jurors register through the dev-mode path when `WORLD_ID_MOCK=1` (labelled *Dev mode* in the UI).
 - The full story takes ~12 minutes: Alice creates a 6-min market and buys YES, Juror 3 buys a little
@@ -49,7 +50,7 @@ Alice (creator & trader), Bob (proposer), Carol (challenger), Juror 1, Juror 2, 
 
 | Variable | Where | Required | Purpose |
 |---|---|---|---|
-| `FUNDER_SECRET_KEY` | server | for demo funding | JSON array of 64 bytes. Devnet keypair that tops up demo wallets through `/api/demo/fund`. Keep at most ~0.5 devnet SOL in it. |
+| `FUNDER_SECRET_KEY` | server | for demo funding | JSON array of 64 bytes. Devnet keypair that tops up demo wallets through `/api/demo/fund`. Plan ~0.15 SOL per new demo browser (keep ~3–5 devnet SOL in it). |
 | `RPC_URL` | server | no | Upstream JSON-RPC, proxied by `/api/rpc` so an API key never reaches the browser. Defaults to `https://api.devnet.solana.com`. |
 | `ATTESTER_SECRET_KEY` | server | for juror registration | JSON array of 64 bytes. Must be the `attester` stored in the Verdict config account. Co-signs `register_juror` after the proof is checked. |
 | `WORLD_RP_ID` | server | for real World ID | Relying-party id from the World Developer Portal (World ID 4.0). |
@@ -125,7 +126,7 @@ Root directory `app`, framework Next.js, default build command. Set these in Pro
 |---|---|---|
 | `RPC_URL` | recommended | Upstream Solana devnet JSON-RPC used by `/api/rpc` and the server routes (e.g. an OrbitFlare URL with its API key). Server-only; never logged or returned. Defaults to the public devnet endpoint, which rate-limits hard. |
 | `ATTESTER_SECRET_KEY` | for jurors | JSON array of 64 bytes. Must equal `config.attester` on-chain; co-signs `register_juror` after the proof is checked. |
-| `FUNDER_SECRET_KEY` | for demo wallets | JSON array of 64 bytes. Devnet keypair that tops up demo wallets via `/api/demo/fund`. Keep at most ~0.5 devnet SOL in it: that bounds what abuse can drain. |
+| `FUNDER_SECRET_KEY` | for demo wallets | JSON array of 64 bytes. Devnet keypair that tops up demo wallets via `/api/demo/fund`. Each new demo browser costs ~0.15 SOL; keep ~3–5 devnet SOL in it (global caps bound abuse to ~1 SOL/hour). |
 | `WORLD_ID_MOCK` | no | `1` enables dev-mode juror registration (no World ID). Needed for the hackathon demo; disclosed in the UI and capped per hour. |
 | `NEXT_PUBLIC_WORLD_APP_ID` | for World ID | World Developer Portal app id (`app_…`). Public. |
 | `NEXT_PUBLIC_WORLD_ACTION` | for World ID | Action id, default `verdict-juror`. The server rejects proofs made for any other action. Public. |

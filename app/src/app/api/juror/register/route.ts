@@ -14,6 +14,7 @@ import { buildRegisterJuror, fetchConfig } from "@/lib/verdict";
 import { jurorPda, nullifierPda } from "@/lib/pda";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 const ACTION = process.env.NEXT_PUBLIC_WORLD_ACTION?.trim() || "verdict-juror";
@@ -22,7 +23,7 @@ const VERIFY_URL = (rpId: string) => `https://developer.worldcoin.org/api/v4/ver
 /** Same bound as MAX_PROOF_LEN in programs/verdict/src/constants.rs. */
 const MAX_PROOF_BYTES = 512;
 
-const PER_IP: Limit = { name: "juror-ip", max: 10, windowMs: 10 * 60_000 };
+const PER_IP: Limit = { name: "juror-ip", max: 30, windowMs: 10 * 60_000 };
 /** Dev-mode registrations have no proof of personhood behind them: keep them scarce. */
 const MOCK_GLOBAL: Limit = { name: "juror-mock", max: 60, windowMs: 60 * 60_000 };
 
