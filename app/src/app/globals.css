@@ -1563,7 +1563,7 @@ a.case-row:hover {
 }
 
 /* ------------------------------------------------------------------ how it works */
-.hiw {
+.hiw > * {
   max-width: 860px;
 }
 .hiw h2 {
@@ -1781,4 +1781,15 @@ a.case-row:hover {
   .ruling-how {
     text-align: left;
   }
+}
+
+/* links inside running text stay visibly links */
+.lede a,
+.hiw p a,
+.hiw li a,
+.callout a,
+.hero-note a,
+.empty a {
+  text-decoration: underline;
+  color: var(--text);
 }
