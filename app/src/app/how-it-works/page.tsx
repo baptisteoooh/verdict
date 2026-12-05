@@ -97,8 +97,8 @@ export default function HowItWorks() {
             <li className="reveal">
               <strong>Stalls cost something.</strong>
               <p>
-                Ending a dispute without a decision keeps 20% of each bond for the bounty, and the next proposal needs at
-                least double the bond.
+                Ending a dispute without a decision burns 20% of each bond. Neither party can make the next proposal,
+                and it needs at least double the bond.
               </p>
             </li>
           </ul>

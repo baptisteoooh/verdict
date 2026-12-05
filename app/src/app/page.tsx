@@ -140,7 +140,7 @@ export default function Home() {
             </li>
             <li className="reveal">
               <strong>No judging your own case.</strong>
-              <p>A juror holding YES or NO in the market can’t vote on it.</p>
+              <p>A juror with more than a small stake in the market can’t vote on it.</p>
             </li>
             <li className="reveal">
               <strong>No late sign-ups.</strong>

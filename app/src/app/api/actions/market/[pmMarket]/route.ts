@@ -32,6 +32,7 @@ import {
   isPosition,
   positionBlockMessage,
   proposalBond,
+  sitsOutProposal,
   totalVotes,
   type MetaView,
   type Side,
@@ -131,7 +132,7 @@ function stateLine({ meta, phase, now, bond }: Snapshot): string {
     case "extendable":
       return `The jury vote ended without a decision (${totalVotes(meta)}/${meta.minVotes} votes for quorum, or a tie). Finalizing from the Verdict app extends the vote. ${bounty}`;
     case "abortable":
-      return `The jury reached no decision after every extension. The dispute can be aborted from the Verdict app, which refunds each bond minus a 20% penalty (both penalties go to the bounty) and reopens the market with at least double the bond. ${bounty}`;
+      return `The jury reached no decision after every extension. The dispute can be aborted from the Verdict app, which refunds each bond minus a 20% penalty (both penalties are burned) and reopens the market for a new proposer, with at least double the bond. ${bounty}`;
     case "resolved":
       return `Resolved ${SIDE(meta.finalOutcome)}${meta.disputed ? ` by a jury vote (${meta.votesYes} YES, ${meta.votesNo} NO)` : ", unchallenged"} on ${fmtUtc(meta.resolvedTs)}. Nothing left to do here.`;
   }
@@ -344,11 +345,11 @@ async function prepare(
           if (info && !info.owner.equals(TOKEN_PROGRAM_ID))
             return "This wallet's YES or NO token account isn't a standard token account, so it can't vote here.";
         }
-        // Dust (≤ 1 token, possibly sent by someone else) is burned by buildVote in the same transaction.
+        // A small stake (a tenth of the bond, at least 1 token) doesn't block a vote.
         {
           const yes = tokenAmount(yesInfo);
           const no = tokenAmount(noInfo);
-          if (isPosition(yes) || isPosition(no)) return positionBlockMessage(yes, no);
+          if (isPosition(yes, meta) || isPosition(no, meta)) return positionBlockMessage(yes, no, meta);
         }
         return null;
       case "challenge":
@@ -357,6 +358,8 @@ async function prepare(
         return needUsdc(meta.bondAmount, "Challenging");
       case "propose":
         if (registeredTs === null) return notJuror("propose an outcome");
+        if (sitsOutProposal(meta, account))
+          return "You were a party to the dispute that was just aborted, so someone else must propose this time.";
         return needUsdc(s.bond!, "Proposing");
       case "fund":
         if (!usdcInfo) return "This wallet has no mUSDC account. Get test mUSDC from the Verdict app header first.";

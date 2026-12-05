@@ -14,7 +14,7 @@ const VERDICT_FRIENDLY: Record<string, string> = {
   VotingOpen: "The jury is still voting. Finalize once the vote window closes.",
   PartyCannotVote: "The proposer and challenger can't sit on the jury of their own dispute.",
   JurorHasPosition:
-    "You hold YES or NO tokens on this market, so you can't judge it. (Tiny unsolicited amounts are burned automatically.)",
+    "You hold more YES or NO on this market than a juror may (a tenth of the bond, at least 1 token), so you can't judge it.",
   BadTokenOwner: "The winner's token account doesn't match. Refresh and try again.",
   NotInMajority: "This vote didn't side with the final outcome, so there's no reward to claim.",
   AlreadyClaimed: "You've already claimed this reward.",
@@ -22,13 +22,14 @@ const VERDICT_FRIENDLY: Record<string, string> = {
   RegisteredTooLate:
     "You registered as a juror after this market closed, so you can't judge it.",
   NoDecision:
-    "The jury reached no decision (no quorum or a tie) and every extension is used up. Abort the dispute to refund both bonds minus a 20% penalty each (added to the bounty) and reopen the market.",
+    "The jury reached no decision (no quorum or a tie) and every extension is used up. Abort the dispute to refund both bonds minus a 20% penalty each (burned) and reopen the market for a new proposer.",
   CannotAbortYet:
     "This dispute can't be aborted yet: the vote is still open, it can still be extended, or the jury already decided.",
   ProofTooLong: "The World ID proof is too large to publish on-chain (512 bytes max).",
   NotUpgradeAuthority: "Only the program's upgrade authority can initialize the config.",
   InvalidParams: "A parameter is out of bounds.",
   MathOverflow: "An amount overflowed. Try a smaller amount.",
+  PartyOfAbortedRound: "You were a party to the dispute that was just aborted, so someone else must propose this time.",
   BadJurorTokenAccount: "A juror token account doesn't match the expected address. Refresh and try again.",
   BadPmAmmAccount: "A pm-AMM account doesn't match its expected address. Refresh and try again.",
   Unauthorized: "Only the config admin can do this.",

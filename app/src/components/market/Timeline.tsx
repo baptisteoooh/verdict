@@ -82,7 +82,7 @@ export function Timeline({
             meta.round > 0 ? (
               <>
                 Dispute aborted
-                {bondDoubled(meta) ? ", bonds refunded minus a 20% penalty added to the bounty" : ""}. Market reopened
+                {bondDoubled(meta) ? ", bonds refunded minus a 20% penalty, which was burned" : ""}. Market reopened
                 (round {meta.round + 1}), waiting for a new proposal
                 {bondDoubled(meta) ? " with at least double the bond" : ""}
               </>
@@ -129,8 +129,8 @@ export function Timeline({
         ) : phase === "abortable" ? (
           <>
             No decision after {meta.extensions} extension{meta.extensions === 1 ? "" : "s"} ({meta.votesYes} Yes to{" "}
-            {meta.votesNo} No). Abort refunds both bonds minus 20% each (added to the bounty) and reopens the
-            market
+            {meta.votesNo} No). Abort refunds both bonds minus 20% each (burned) and reopens the
+            market to a new proposer
           </>
         ) : (
           <>Closed, {meta.votesYes} Yes to {meta.votesNo} No</>

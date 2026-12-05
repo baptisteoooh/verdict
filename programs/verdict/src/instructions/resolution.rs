@@ -1,6 +1,6 @@
 //! Optimistic resolution: propose -> (challenge -> jury) -> finalize / abort.
 use anchor_lang::prelude::*;
-use anchor_spl::token::{self, Token, TokenAccount, Transfer};
+use anchor_spl::token::{self, Burn, Mint, Token, TokenAccount, Transfer};
 
 use crate::{
     constants::*,
@@ -111,8 +111,18 @@ pub fn handle_propose(ctx: Context<Propose>, outcome: Outcome) -> Result<()> {
         let meta = &ctx.accounts.market_meta;
         require!(meta.status == MarketStatus::Open, VerdictError::WrongStatus);
         require!(now >= meta.end_ts, VerdictError::MarketNotEnded);
+        // The two parties of an aborted dispute sit out the next proposal, so stalling a dispute
+        // and then re-proposing the truth can't be used to take the bounty. (Both are cleared
+        // when the market is fresh: no real signer is the default key.)
+        let proposer = ctx.accounts.proposer.key();
+        require!(
+            proposer != meta.proposer && proposer != meta.challenger,
+            VerdictError::PartyOfAbortedRound
+        );
         // After an aborted dispute the next bond at least doubles: stalling gets expensive fast.
-        let floor = meta.bond_amount.saturating_mul(2);
+        // Capped at the market's maximum bond, so a market without enough jurors can't price
+        // every honest proposer out.
+        let floor = meta.bond_amount.saturating_mul(2).min(meta.max_bond);
         compute_bond(meta, ctx.accounts.pm_vault.amount)?.max(floor)
     };
 
@@ -128,6 +138,7 @@ pub fn handle_propose(ctx: Context<Propose>, outcome: Outcome) -> Result<()> {
     meta.status = MarketStatus::Proposed;
     meta.bond_amount = bond;
     meta.proposer = ctx.accounts.proposer.key();
+    meta.challenger = Pubkey::default();
     meta.proposed_outcome = outcome;
     meta.proposal_ts = now;
     Ok(())
@@ -344,6 +355,9 @@ pub struct AbortDispute<'info> {
     pub market_meta: Box<Account<'info, MarketMeta>>,
     #[account(mut, seeds = [ESCROW_SEED, market_meta.key().as_ref()], bump = market_meta.escrow_bump)]
     pub escrow: Box<Account<'info, TokenAccount>>,
+    /// Collateral mint: the abort penalties are burned.
+    #[account(mut, address = escrow.mint)]
+    pub mint: Box<Account<'info, Mint>>,
     #[account(mut, token::mint = escrow.mint)]
     pub proposer_token: Box<Account<'info, TokenAccount>>,
     #[account(mut, token::mint = escrow.mint)]
@@ -351,8 +365,9 @@ pub struct AbortDispute<'info> {
     pub token_program: Program<'info, Token>,
 }
 
-/// A dispute that never reached a decision after all extensions: refund both
-/// bonds minus a penalty that grows the bounty, and reopen the market for a fresh proposal (new voting round).
+/// A dispute that never reached a decision after all extensions: refund both bonds minus a
+/// burned penalty, and reopen the market for a fresh proposal (new voting round) that neither
+/// party may make.
 pub fn handle_abort_dispute(ctx: Context<AbortDispute>) -> Result<()> {
     let now = Clock::get()?.unix_timestamp;
     let meta = &ctx.accounts.market_meta;
@@ -373,6 +388,23 @@ pub fn handle_abort_dispute(ctx: Context<AbortDispute>) -> Result<()> {
     let refund = bond - penalty;
     pay_from_escrow(meta, &ctx.accounts.escrow, &ctx.accounts.proposer_token, &ctx.accounts.token_program, refund)?;
     pay_from_escrow(meta, &ctx.accounts.escrow, &ctx.accounts.challenger_token, &ctx.accounts.token_program, refund)?;
+    let burned = penalty.checked_mul(2).ok_or(VerdictError::MathOverflow)?;
+    if burned > 0 {
+        let pm_market = meta.pm_market;
+        let seeds: &[&[u8]] = &[MARKET_META_SEED, pm_market.as_ref(), &[meta.bump]];
+        token::burn(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_program.key(),
+                Burn {
+                    mint: ctx.accounts.mint.to_account_info(),
+                    from: ctx.accounts.escrow.to_account_info(),
+                    authority: meta.to_account_info(),
+                },
+                &[seeds],
+            ),
+            burned,
+        )?;
+    }
 
     let meta_key = ctx.accounts.market_meta.key();
     let meta = &mut ctx.accounts.market_meta;
@@ -383,16 +415,10 @@ pub fn handle_abort_dispute(ctx: Context<AbortDispute>) -> Result<()> {
         votes_no: meta.votes_no,
     });
     meta.status = MarketStatus::Open;
-    // Both penalties stay in escrow and grow the bounty for whoever is eventually proven right.
-    meta.bounty = meta
-        .bounty
-        .checked_add(penalty.checked_mul(2).ok_or(VerdictError::MathOverflow)?)
-        .ok_or(VerdictError::MathOverflow)?;
     // Wrapping keeps the market alive forever (a checked add would freeze it at round 255).
     meta.round = meta.round.wrapping_add(1);
-    // Kept as the floor for the next proposal's bond (see `handle_propose`).
-    meta.proposer = Pubkey::default();
-    meta.challenger = Pubkey::default();
+    // `bond_amount` is kept as the floor for the next proposal's bond, and `proposer` and
+    // `challenger` are kept so that neither can make it (see `handle_propose`).
     meta.proposal_ts = 0;
     meta.dispute_end_ts = 0;
     meta.votes_yes = 0;

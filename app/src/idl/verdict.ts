@@ -76,6 +76,13 @@ export type Verdict = {
           }
         },
         {
+          "name": "mint",
+          "docs": [
+            "Collateral mint: the abort penalties are burned."
+          ],
+          "writable": true
+        },
+        {
           "name": "proposerToken",
           "writable": true
         },
@@ -1501,6 +1508,11 @@ export type Verdict = {
       "code": 6025,
       "name": "mathOverflow",
       "msg": "Math overflow"
+    },
+    {
+      "code": 6026,
+      "name": "partyOfAbortedRound",
+      "msg": "Parties to the dispute that was just aborted cannot propose the next answer"
     }
   ],
   "types": [

@@ -134,8 +134,8 @@ pub fn handle_vote(ctx: Context<CastVote>, outcome: Outcome) -> Result<()> {
         VerdictError::RegisteredTooLate
     );
 
-    // Conflict-of-interest guard (best effort): a juror holding YES/NO tokens in
-    // their wallet's associated accounts can't judge this market.
+    // Conflict-of-interest guard (best effort): a juror holding more than a small stake of
+    // YES/NO tokens in their wallet's associated accounts can't judge this market.
     require_keys_eq!(
         ctx.accounts.voter_yes_ata.key(),
         get_associated_token_address(&voter, &meta.yes_mint),
@@ -146,8 +146,9 @@ pub fn handle_vote(ctx: Context<CastVote>, outcome: Outcome) -> Result<()> {
         get_associated_token_address(&voter, &meta.no_mint),
         VerdictError::BadJurorTokenAccount
     );
+    let allowed = (meta.bond_amount / JUROR_STAKE_BOND_DIVISOR).max(JUROR_DUST_MAX);
     require!(
-        balance_of(&ctx.accounts.voter_yes_ata)? == 0 && balance_of(&ctx.accounts.voter_no_ata)? == 0,
+        balance_of(&ctx.accounts.voter_yes_ata)? <= allowed && balance_of(&ctx.accounts.voter_no_ata)? <= allowed,
         VerdictError::JurorHasPosition
     );
 

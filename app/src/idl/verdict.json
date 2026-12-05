@@ -70,6 +70,13 @@
           }
         },
         {
+          "name": "mint",
+          "docs": [
+            "Collateral mint: the abort penalties are burned."
+          ],
+          "writable": true
+        },
+        {
           "name": "proposer_token",
           "writable": true
         },
@@ -1495,6 +1502,11 @@
       "code": 6025,
       "name": "MathOverflow",
       "msg": "Math overflow"
+    },
+    {
+      "code": 6026,
+      "name": "PartyOfAbortedRound",
+      "msg": "Parties to the dispute that was just aborted cannot propose the next answer"
     }
   ],
   "types": [

@@ -388,6 +388,7 @@ fn abort(env: &mut Env, m: &Mkt, cranker: &Keypair, proposer: &Pubkey, challenge
             cranker: cranker.pubkey(),
             market_meta: m.meta,
             escrow: m.escrow,
+            mint: env.mint,
             proposer_token: get_associated_token_address(proposer, &env.mint),
             challenger_token: get_associated_token_address(challenger, &env.mint),
             token_program: spl_token::ID,
@@ -652,6 +653,7 @@ fn no_quorum_extends_then_aborts_and_reopens_for_a_new_round() {
     let creator = user(&mut env, 0);
     let a = juror(&mut env, 100 * USDC);
     let b = juror(&mut env, 100 * USDC);
+    let c = juror(&mut env, 100 * USDC);
     let j1 = juror(&mut env, 0);
     let j2 = juror(&mut env, 0);
     let m = create_market(&mut env, &creator, 9, 360).unwrap();
@@ -675,24 +677,74 @@ fn no_quorum_extends_then_aborts_and_reopens_for_a_new_round() {
     let mm = meta(&env, &m);
     assert_eq!(mm.status, MarketStatus::Open);
     assert_eq!(mm.round, 1);
-    // 20% of each bond is kept and grows the bounty: stalling is never free.
+    // 20% of each bond is burned: stalling is never free, and it doesn't grow the bounty.
     let penalty = MIN_BOND / 5;
     assert_eq!(usdc_of(&env, &a), 100 * USDC - penalty);
     assert_eq!(usdc_of(&env, &b), 100 * USDC - penalty);
-    assert_eq!(mm.bounty, 2 * penalty);
+    assert_eq!(mm.bounty, 0);
+    assert_eq!(token_balance(&env, m.escrow), 0, "penalties burned, nothing left in escrow");
     assert!(!pm_resolved(&env, &m).0);
 
-    // New round: the bond doubles; same jurors can vote again; now decided.
-    propose(&mut env, &m, &a, Outcome::No).unwrap();
-    assert_eq!(meta(&env, &m).bond_amount, 2 * MIN_BOND, "bond escalates after an abort");
+    // New round: neither party of the aborted dispute may propose; the bond doubles; same
+    // jurors can vote again; now decided.
+    assert_err(propose(&mut env, &m, &a, Outcome::No), VerdictError::PartyOfAbortedRound);
+    assert_err(propose(&mut env, &m, &b, Outcome::No), VerdictError::PartyOfAbortedRound);
+    propose(&mut env, &m, &c, Outcome::No).unwrap();
+    let mm = meta(&env, &m);
+    assert_eq!(mm.bond_amount, 2 * MIN_BOND, "bond escalates after an abort");
+    assert_eq!(mm.challenger, Pubkey::default(), "new proposal clears the old challenger");
     challenge(&mut env, &m, &b).unwrap();
     vote(&mut env, &m, &j1, Outcome::No).expect("vote again in round 1");
     vote(&mut env, &m, &j2, Outcome::No).unwrap();
     warp(&mut env, VOTE_SECS + 1);
-    finalize(&mut env, &m, &creator, &a.pubkey()).expect("decided");
+    finalize(&mut env, &m, &creator, &c.pubkey()).expect("decided");
     assert_eq!(pm_resolved(&env, &m).1, 2);
-    // Proposer was right: bond back + half of the challenger's + the accumulated penalties.
-    assert_eq!(usdc_of(&env, &a), 100 * USDC - penalty + MIN_BOND + 2 * penalty);
+    // Proposer was right: bond back + half of the challenger's.
+    assert_eq!(usdc_of(&env, &c), 100 * USDC + MIN_BOND);
+}
+
+#[test]
+fn escalating_bond_is_capped_at_the_market_max() {
+    let mut env = setup();
+    let admin = env.admin.insecure_clone();
+    let mut p = params(&env);
+    p.max_bond = 15 * USDC;
+    update_config(&mut env, &admin, p).expect("lower max bond");
+    let creator = user(&mut env, 0);
+    let a = juror(&mut env, 100 * USDC);
+    let b = juror(&mut env, 100 * USDC);
+    let c = juror(&mut env, 100 * USDC);
+    let m = create_market(&mut env, &creator, 31, 360).unwrap();
+    warp(&mut env, 361);
+    propose(&mut env, &m, &a, Outcome::Yes).unwrap();
+    challenge(&mut env, &m, &b).unwrap();
+    warp(&mut env, VOTE_SECS + 1);
+    finalize(&mut env, &m, &creator, &a.pubkey()).expect("extension");
+    warp(&mut env, VOTE_SECS + 1);
+    abort(&mut env, &m, &creator, &a.pubkey(), &b.pubkey()).expect("abort");
+    propose(&mut env, &m, &c, Outcome::Yes).unwrap();
+    assert_eq!(meta(&env, &m).bond_amount, 15 * USDC, "doubling stops at the max bond");
+}
+
+#[test]
+fn jurors_may_hold_a_small_stake_but_not_more() {
+    let mut env = setup();
+    let creator = user(&mut env, 0);
+    let a = juror(&mut env, 100 * USDC);
+    let b = juror(&mut env, 100 * USDC);
+    let small = juror(&mut env, 0);
+    let big = juror(&mut env, 0);
+    let m = create_market(&mut env, &creator, 32, 360).unwrap();
+    // Bond is the 10 mUSDC minimum here, so the allowance is max(1 token, 10 / 10) = 1 token.
+    let s = get_associated_token_address(&small.pubkey(), &m.yes_mint);
+    set_token_account(&mut env, s, m.yes_mint, small.pubkey(), USDC);
+    let g = get_associated_token_address(&big.pubkey(), &m.no_mint);
+    set_token_account(&mut env, g, m.no_mint, big.pubkey(), USDC + 1);
+    warp(&mut env, 361);
+    propose(&mut env, &m, &a, Outcome::Yes).unwrap();
+    challenge(&mut env, &m, &b).unwrap();
+    vote(&mut env, &m, &small, Outcome::Yes).expect("1 token is tolerated");
+    assert_err(vote(&mut env, &m, &big, Outcome::No), VerdictError::JurorHasPosition);
 }
 
 #[test]
@@ -735,7 +787,8 @@ fn jurors_registered_after_trading_closed_cannot_vote_even_after_an_abort() {
     finalize(&mut env, &m, &creator, &a.pubkey()).unwrap(); // extend
     warp(&mut env, VOTE_SECS + 1);
     abort(&mut env, &m, &creator, &a.pubkey(), &b.pubkey()).unwrap();
-    propose(&mut env, &m, &a, Outcome::Yes).unwrap();
+    let c = juror(&mut env, 100 * USDC);
+    propose(&mut env, &m, &c, Outcome::Yes).unwrap();
     challenge(&mut env, &m, &b).unwrap();
     assert_err(vote(&mut env, &m, &late, Outcome::Yes), VerdictError::RegisteredTooLate);
 }

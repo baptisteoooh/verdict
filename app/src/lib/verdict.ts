@@ -11,10 +11,8 @@ import {
 import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
   AccountLayout,
-  MintLayout,
   TOKEN_PROGRAM_ID,
   createAssociatedTokenAccountIdempotentInstruction,
-  createBurnInstruction,
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
 import idl from "@/idl/verdict.json";
@@ -112,7 +110,7 @@ export interface MetaView {
   resolvedTs: number;
   disputed: boolean;
   /**
-   * Resolution bounty in escrow: top-ups and abort penalties, plus swept pm-AMM creator fees once
+   * Resolution bounty in escrow: top-ups, plus swept pm-AMM creator fees once
    * resolved. Always paid to the winning party (the proposer, or the challenger who caught a lie).
    */
   bounty: BN;
@@ -271,20 +269,32 @@ export function computeBond(rules: { minBond: BN; maxBond: BN; bondBps: number }
 
 /**
  * Bond the program charges for a new proposal: the pool-sized bond, but at least double the
- * previous bond after an aborted dispute. `bondAmount` keeps the last bond while the market is
- * open again after an abort, and is 0 on a fresh market, so the floor is a no-op there.
+ * previous bond (capped at the market's max bond) after an aborted dispute. `bondAmount` keeps
+ * the last bond while the market is open again after an abort, and is 0 on a fresh market, so
+ * the floor is a no-op there.
  */
 export function proposalBond(meta: MetaView, vaultBalance: BN): BN {
-  return BN.max(computeBond(meta, vaultBalance), meta.bondAmount.muln(2));
+  return BN.max(computeBond(meta, vaultBalance), BN.min(meta.bondAmount.muln(2), meta.maxBond));
+}
+
+/**
+ * After an aborted dispute its two parties can't make the next proposal (program error
+ * PartyOfAbortedRound): the program keeps them in `proposer` / `challenger` while the market is
+ * open again.
+ */
+export function sitsOutProposal(meta: MetaView, wallet: PublicKey | null | undefined): boolean {
+  return (
+    !!wallet && meta.status === "open" && meta.round > 0 && (wallet.equals(meta.proposer) || wallet.equals(meta.challenger))
+  );
 }
 
 /** True when the next proposal's bond is raised by an earlier aborted dispute. */
 export const bondDoubled = (meta: MetaView) => meta.status === "open" && meta.bondAmount.gtn(0);
 
-/** Share of each bond kept on abort and added to the bounty (program constant ABORT_PENALTY_BPS). */
+/** Share of each bond burned on abort (program constant ABORT_PENALTY_BPS). */
 export const ABORT_PENALTY_BPS = 2_000;
 
-/** What an aborted dispute does with each bond: `refund` goes back to each party, `penalty` into the bounty. */
+/** What an aborted dispute does with each bond: `refund` goes back to each party, `penalty` is burned. */
 export function abortSplit(bond: BN): { refund: BN; penalty: BN } {
   const penalty = bond.muln(ABORT_PENALTY_BPS).divn(10_000);
   return { refund: bond.sub(penalty), penalty };
@@ -491,8 +501,8 @@ export async function buildFinalize(
 }
 
 /**
- * Close a dispute that never reached a decision: each party gets its bond back minus a 20%
- * penalty (both penalties grow the bounty), and the market reopens for a new proposal.
+ * Close a dispute that never reached a decision: each party gets its bond back minus a burned
+ * 20% penalty, and the market reopens for a new proposal by someone else.
  */
 export async function buildAbortDispute(
   connection: Connection,
@@ -507,6 +517,7 @@ export async function buildAbortDispute(
       cranker,
       marketMeta: meta.address,
       escrow: escrowPda(meta.address),
+      mint: MUSDC_MINT,
       proposerToken,
       challengerToken,
       tokenProgram: TOKEN_PROGRAM_ID,
@@ -520,51 +531,31 @@ export async function buildAbortDispute(
 }
 
 /**
- * pm-AMM outcome tokens have 6 decimals. Up to 1 token (worth at most 1 mUSDC) counts as
- * unsolicited: anyone can send it to keep a juror off a jury, so it is burned when they vote.
- * A lower bar made that attack cost cents per juror.
+ * pm-AMM outcome tokens have 6 decimals. A juror may hold up to a tenth of the dispute's bond in
+ * YES or NO tokens (at least 1 token) and still vote: anyone can send a juror a few tokens, so an
+ * exact zero would let that keep jurors off a jury for almost nothing. Mirrors the program
+ * constants JUROR_DUST_MAX and JUROR_STAKE_BOND_DIVISOR.
  */
 export const OUTCOME_DECIMALS = 6;
-export const DUST_MAX_RAW = BigInt(10) ** BigInt(OUTCOME_DECIMALS);
+const JUROR_DUST_MAX = BigInt(10) ** BigInt(OUTCOME_DECIMALS);
 
-/** True for a YES/NO balance that blocks a vote, as opposed to dust that is burned before voting. */
-export const isPosition = (raw: bigint) => raw > DUST_MAX_RAW;
-
-/** "You hold 5 YES on this market…": why a juror can't sit on a market's jury. */
-export function positionBlockMessage(yesRaw: bigint, noRaw: bigint): string {
-  const fmt = (raw: bigint, label: string) =>
-    `${(Number(raw) / 10 ** OUTCOME_DECIMALS).toLocaleString("en-US", { maximumFractionDigits: OUTCOME_DECIMALS })} ${label}`;
-  const parts: string[] = [];
-  if (isPosition(yesRaw)) parts.push(fmt(yesRaw, "YES"));
-  if (isPosition(noRaw)) parts.push(fmt(noRaw, "NO"));
-  return `You hold ${parts.join(" and ")} on this market, so you can't judge it. (Up to 1 token, which someone else may have sent you, is burned automatically when you vote.)`;
+/** Most YES (or NO) base units a juror may hold and still vote on this market's dispute. */
+export function jurorAllowance(meta: { bondAmount: BN }): bigint {
+  const tenth = BigInt(meta.bondAmount.toString()) / BigInt(10);
+  return tenth > JUROR_DUST_MAX ? tenth : JUROR_DUST_MAX;
 }
 
-/**
- * Anyone can send a few YES/NO tokens to a juror's token accounts, and the program then refuses
- * that juror's vote (JurorHasPosition). Burn such dust (at most 1 token, decimals read from
- * the mint) in the vote transaction itself; a real position still blocks the vote.
- */
-async function dustBurns(connection: Connection, meta: MetaView, voter: PublicKey): Promise<TransactionInstruction[]> {
-  const mints = [meta.yesMint, meta.noMint];
-  const atas = mints.map((m) => getAssociatedTokenAddressSync(m, voter));
-  const infos = await connection.getMultipleAccountsInfo([...atas, ...mints]);
-  const burns: TransactionInstruction[] = [];
-  const held = [BigInt(0), BigInt(0)];
-  mints.forEach((mint, i) => {
-    const info = infos[i];
-    if (!info || !info.owner.equals(TOKEN_PROGRAM_ID) || info.data.length < AccountLayout.span) return;
-    const amount = AccountLayout.decode(info.data).amount;
-    if (amount === BigInt(0)) return;
-    const mintInfo = infos[2 + i];
-    const decimals =
-      mintInfo && mintInfo.data.length >= MintLayout.span ? MintLayout.decode(mintInfo.data).decimals : OUTCOME_DECIMALS;
-    const dustMax = BigInt(10) ** BigInt(decimals);
-    if (amount <= dustMax) burns.push(createBurnInstruction(atas[i], mint, voter, amount));
-    else held[i] = amount;
-  });
-  if (held[0] > BigInt(0) || held[1] > BigInt(0)) throw new Error(positionBlockMessage(held[0], held[1]));
-  return burns;
+/** True for a YES/NO balance too large to sit on this market's jury. */
+export const isPosition = (raw: bigint, meta: { bondAmount: BN }) => raw > jurorAllowance(meta);
+
+/** "You hold 5 YES on this market…": why a juror can't sit on a market's jury. */
+export function positionBlockMessage(yesRaw: bigint, noRaw: bigint, meta: { bondAmount: BN }): string {
+  const tokens = (raw: bigint) =>
+    (Number(raw) / 10 ** OUTCOME_DECIMALS).toLocaleString("en-US", { maximumFractionDigits: OUTCOME_DECIMALS });
+  const parts: string[] = [];
+  if (isPosition(yesRaw, meta)) parts.push(`${tokens(yesRaw)} YES`);
+  if (isPosition(noRaw, meta)) parts.push(`${tokens(noRaw)} NO`);
+  return `You hold ${parts.join(" and ")} on this market, so you can't judge it. Jurors may hold up to ${tokens(jurorAllowance(meta))} YES or NO here (a tenth of the bond, at least 1).`;
 }
 
 export async function buildVote(
@@ -573,7 +564,6 @@ export async function buildVote(
   voter: PublicKey,
   side: Side,
 ): Promise<TransactionInstruction[]> {
-  const burns = await dustBurns(connection, meta, voter);
   const ix = await verdictProgram(connection)
     .methods.vote(outcomeArg(side))
     .accountsStrict({
@@ -586,7 +576,7 @@ export async function buildVote(
       systemProgram: SystemProgram.programId,
     })
     .instruction();
-  return [...burns, ix];
+  return [ix];
 }
 
 export async function buildClaimJurorReward(

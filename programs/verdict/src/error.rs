@@ -54,4 +54,6 @@ pub enum VerdictError {
     ProofTooLong,
     #[msg("Math overflow")]
     MathOverflow,
+    #[msg("Parties to the dispute that was just aborted cannot propose the next answer")]
+    PartyOfAbortedRound,
 }

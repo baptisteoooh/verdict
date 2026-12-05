@@ -14,7 +14,10 @@ cd "$B"
 case "${1:-build}" in
   build)  anchor build --arch v0 ;;
   test)   anchor build --arch v0 && cargo test -p verdict -- --nocapture --test-threads=1 ;;
-  deploy) anchor build --arch v0 && anchor deploy --provider.cluster devnet ;;
+  # Devnet only accepts SBPF v3 deployments now (SIMD-0500), which Solana CLI 3.x can't upload:
+  # build v3 and upgrade through scripts/upgrade-program.cjs. LiteSVM tests still need v0 above.
+  deploy) anchor build --arch v3 && cp "$REPO/scripts/upgrade-program.cjs" /root/vscripts/ &&
+          (cd /root/vscripts && node upgrade-program.cjs "$B/target/deploy/verdict.so"             9RxHa1XRtmFbzRuZfdUUgisyDzkNayaqYKJXthdFJ2Po /root/.config/solana/id.json "${RPC:-https://api.devnet.solana.com}") ;;
 esac
 mkdir -p "$REPO/app/src/idl"
 cp target/idl/verdict.json "$REPO/app/src/idl/verdict.json"

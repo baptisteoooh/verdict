@@ -36,6 +36,15 @@ pub const MAX_WINDOW_SECS: i64 = 30 * 24 * 3600;
 pub const MAX_EXTENSIONS_CAP: u8 = 5;
 /// Max bytes of World ID proof published on-chain at juror registration.
 pub const MAX_PROOF_LEN: usize = 512;
-/// Share of each bond kept (and added to the bounty) when a dispute is aborted, so that forcing
-/// "no decision" over and over is never free.
+/// Share of each bond burned when a dispute is aborted, so that forcing "no decision" over and
+/// over is never free. Burned rather than added to the bounty: a bounty that grows with every
+/// stall would reward whoever caused the stall and then re-proposed the truth.
 pub const ABORT_PENALTY_BPS: u64 = 2_000;
+/// A juror may hold up to this many YES or NO base units (1 token at pm-AMM's 6 decimals) and
+/// still vote: anyone can send a few tokens to a juror, and an exact zero let that keep jurors
+/// off a jury for a fraction of a cent.
+pub const JUROR_DUST_MAX: u64 = 1_000_000;
+/// Above the dust floor, a juror's stake on either side may reach a tenth of the bond. Keeping
+/// a juror off a big market then costs real money, and the stake stays small next to the
+/// juror's share of the loser's bond.
+pub const JUROR_STAKE_BOND_DIVISOR: u64 = 10;

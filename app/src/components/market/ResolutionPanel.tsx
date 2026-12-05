@@ -23,6 +23,7 @@ import {
   jurorShare,
   majoritySide,
   proposalBond,
+  sitsOutProposal,
   totalVotes,
   type MetaView,
   type Side,
@@ -136,8 +137,8 @@ export function ResolutionPanel({
   const noBal = Number(balances?.tokens[meta.noMint.toBase58()] ?? BigInt(0)) / 1e6;
   const yesRaw = balances?.tokens[meta.yesMint.toBase58()] ?? BigInt(0);
   const noRaw = balances?.tokens[meta.noMint.toBase58()] ?? BigInt(0);
-  // Dust (at most 1 token, possibly sent by someone else) is burned in the vote transaction.
-  const hasPosition = isPosition(yesRaw) || isPosition(noRaw);
+  // A small stake (a tenth of the bond, at least 1 token) doesn't block a vote.
+  const hasPosition = isPosition(yesRaw, meta) || isPosition(noRaw, meta);
   const castVote = (side: Side) =>
     publicKey && run(`Vote ${sideLabel(side)}`, () => buildVote(connection, meta, publicKey, side));
 
@@ -184,8 +185,8 @@ export function ResolutionPanel({
             {bondDoubled(meta) ? (
               <>
                 so each party got its {fmtUsdc(meta.bondAmount)} mUSDC bond back minus a 20% penalty, and the{" "}
-                {fmtUsdc(abortSplit(meta.bondAmount).penalty.muln(2))} mUSDC in penalties went to the bounty. The next
-                bond is at least double the last one.
+                {fmtUsdc(abortSplit(meta.bondAmount).penalty.muln(2))} mUSDC in penalties was burned. Neither of them can
+                make the next proposal, and its bond is at least double the last one (up to the market&apos;s maximum).
               </>
             ) : (
               <>so both bonds were refunded.</>
@@ -202,6 +203,10 @@ export function ResolutionPanel({
         </p>
         {notJuror ? (
           <JurorGate demo={demo} />
+        ) : sitsOutProposal(meta, publicKey) ? (
+          <p className="callout">
+            You were a party to the dispute that was just aborted, so someone else must propose this time.
+          </p>
         ) : (
           <>
             <div className="propose-pick">
@@ -288,7 +293,7 @@ export function ResolutionPanel({
               sit on its jury. The other registered jurors decide.
             </p>
           ) : !publicKey ? null : hasPosition ? (
-            <p className="callout callout-no">{positionBlockMessage(yesRaw, noRaw)}</p>
+            <p className="callout callout-no">{positionBlockMessage(yesRaw, noRaw, meta)}</p>
           ) : jurorLoading || balances === undefined || myVote === undefined ? (
             <p className="small muted">Checking whether you can vote…</p>
           ) : !juror ? (
@@ -340,9 +345,9 @@ export function ResolutionPanel({
           Still no decision after {meta.maxExtensions} extension{meta.maxExtensions === 1 ? "" : "s"} (
           {tie ? "the jury is tied" : `quorum not reached, ${totalVotes(meta)} of ${meta.minVotes} votes`}). Anyone can abort
           the dispute: {whoIs(meta.proposer)} and {whoIs(meta.challenger)} each get {fmtUsdc(refund)} mUSDC back (their
-          bond minus a 20% penalty), the {fmtUsdc(penalty.muln(2))} mUSDC in penalties is added to the bounty, and the
-          market reopens for a new proposal (round {meta.round + 2}) with a bond of at least{" "}
-          {fmtUsdc(meta.bondAmount.muln(2))} mUSDC.
+          bond minus a 20% penalty), the {fmtUsdc(penalty.muln(2))} mUSDC in penalties is burned, and the market
+          reopens for a new proposal by someone else (round {meta.round + 2}) with a bond of at least{" "}
+          {fmtUsdc(BN.min(meta.bondAmount.muln(2), meta.maxBond))} mUSDC.
         </p>
         <button className="btn btn-primary btn-lg btn-block" disabled={needWallet || !!busy} onClick={abort}>
           Abort the dispute (bonds refunded minus 20%)

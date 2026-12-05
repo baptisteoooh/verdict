@@ -276,8 +276,8 @@ export default function JuryPage() {
             const n = balances?.tokens[d.noMint.toBase58()] ?? BigInt(0);
             const me = publicKey?.toBase58();
             const isParty = me === d.proposer.toBase58() || me === d.challenger.toBase58();
-            // Dust (≤ 1 token, possibly sent by someone else) is burned in the vote transaction.
-            const hasPosition = isPosition(y) || isPosition(n);
+            // A small stake (a tenth of the bond, at least 1 token) doesn't block a vote.
+            const hasPosition = isPosition(y, d) || isPosition(n, d);
             // Don't offer a vote until this market's YES/NO balances are known.
             const positionKnown =
               !!balances && d.yesMint.toBase58() in balances.tokens && d.noMint.toBase58() in balances.tokens && votes !== undefined;
@@ -323,7 +323,7 @@ export default function JuryPage() {
                     on its jury.
                   </p>
                 ) : hasPosition ? (
-                  <p className="case-card-note">{positionBlockMessage(y, n)}</p>
+                  <p className="case-card-note">{positionBlockMessage(y, n, d)}</p>
                 ) : !positionKnown ? (
                   <p className="case-card-note">Checking your position and past votes…</p>
                 ) : !juror ? (
