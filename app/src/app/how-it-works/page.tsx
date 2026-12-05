@@ -129,14 +129,6 @@ export default function HowItWorks() {
                 staking are next.
               </p>
             </li>
-            <li className="reveal">
-              <strong>Security budget.</strong>
-              <p>
-                A liar risks one bond: 1% of the pool, from 10 up to 1,000 mUSDC on devnet. If a lie gets caught 9 times out
-                of 10 (an assumption, not a measurement), it only pays on a position worth more than about 9 bonds: 9,000
-                mUSDC at the cap. Verdict is built for the long tail of small, subjective markets.
-              </p>
-            </li>
           </ul>
         </div>
       </section>
