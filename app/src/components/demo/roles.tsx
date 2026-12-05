@@ -94,6 +94,17 @@ const CHECK = (
   </svg>
 );
 
+/** Verified: a check in a ring, so the badge doesn't read as a radio button to click. */
+const WID_OK_ICON = (
+  <svg viewBox="0 0 28 28" aria-hidden>
+    <circle cx="14" cy="14" r="12" />
+    <path
+      d="M9 14.4 12.5 18 19 10.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
 const WID_ICON = (
   <svg viewBox="0 0 28 28" aria-hidden>
     <circle cx="14" cy="14" r="11" />
@@ -1270,7 +1281,7 @@ export function JurorRole(p: RoleProps) {
   let action: ReactNode;
   const badge = (
     <div className="dp-wid is-ok">
-      {WID_ICON}
+      {WID_OK_ICON}
       <div>
         <strong>Verified human · one juror seat</strong>
         <span>

@@ -4677,9 +4677,7 @@ body:has(.dp) .guide {
 .dp-wid.is-ok svg {
   stroke: var(--yes);
 }
-.dp-wid.is-ok svg circle:last-child {
-  fill: var(--yes);
-}
+
 .dp-wid strong {
   display: block;
   font-size: 16px;

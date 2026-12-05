@@ -378,10 +378,12 @@ export default function DemoPage() {
       }
     : null;
 
+  // after trading closes, the robots still need ~20 s to propose and challenge
+  const juryReady = juryEnd ? juryEnd + 20 : null;
   const juryCard =
-    session.juryMarket && juryEnd
-      ? now < juryEnd
-        ? `Dispute opens in ${clock(juryEnd - now)}`
+    session.juryMarket && juryReady
+      ? now < juryReady
+        ? `Dispute opens in ${clock(juryReady - now)}`
         : "Your case is ready"
       : null;
 
