@@ -357,11 +357,13 @@ export default function DemoPage() {
     [n, update],
   );
 
-  // on each visit, the first time the roles appear, a big window says what Verdict is
+  // on each visit, as soon as the first screen shows (start or roles), a big window says what Verdict is
   const pitched = useRef(false);
+  const [pitchFirst, setPitchFirst] = useState(false);
   useEffect(() => {
-    if (stage !== "roles" || pitched.current) return;
+    if ((stage !== "roles" && stage !== "intro") || pitched.current) return;
     pitched.current = true;
+    setPitchFirst(stage === "intro");
     setPitchOpen(true);
   }, [stage]);
   useEffect(() => {
@@ -730,8 +732,17 @@ export default function DemoPage() {
             Now you play each side yourself:{" "}
             <b>Creator, Trader, Challenger, Juror.</b>
           </p>
-          <button className="btn btn-primary btn-lg" onClick={closePitch} autoFocus>
-            Show me the roles <span aria-hidden="true">→</span>
+          <button
+            className="btn btn-primary btn-lg"
+            onClick={() => {
+              closePitch();
+              // a first-time visitor goes straight on to getting the test wallet
+              if (pitchFirst && stage === "intro") void setup();
+            }}
+            autoFocus
+          >
+            {pitchFirst ? "Start" : "Show me the roles"}{" "}
+            <span aria-hidden="true">→</span>
           </button>
         </div>
       </dialog>
