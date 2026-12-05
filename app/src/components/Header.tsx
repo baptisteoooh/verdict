@@ -95,7 +95,7 @@ export function Header() {
               {claiming ? "Claiming…" : "Get test mUSDC"}
             </button>
           )}
-          {mounted ? <WalletMultiButton /> : <span className="wallet-placeholder" />}
+          {pathname === "/demo" ? null : mounted ? <WalletMultiButton /> : <span className="wallet-placeholder" />}
         </div>
       </div>
       {mounted && publicKey && !isDemo && (

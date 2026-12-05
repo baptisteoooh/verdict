@@ -81,7 +81,7 @@ const ROLES = [
   {
     label: "Juror",
     verb: "Vote on a dispute",
-    pay: "+1.67 mUSDC with the majority",
+    pay: "+1.67 mUSDC in the majority",
     does: [
       "Verified human with World ID",
       "One person, one seat",
