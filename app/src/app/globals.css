@@ -5199,3 +5199,9 @@ body:has(.dp) .guide {
 .dp-steps li span {
   color: var(--text-2, var(--text));
 }
+
+/* the end screen's explorer link has to look like a link */
+.dp-recap a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

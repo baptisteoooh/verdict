@@ -580,6 +580,13 @@ export default function DemoPage() {
           </h1>
           <ul className="dp-recap">
             <li>Lying cost Robot Dana her bond; being right paid you.</li>
+            {balance !== null && (
+              <li>
+                Your test account holds <b>{money(balance)} mUSDC</b>; it
+                started with 1,000. Liquidity you added to a market stays there
+                until it settles.
+              </li>
+            )}
             <li>
               Nobody, not even a market’s creator, can settle it another way.
             </li>
