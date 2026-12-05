@@ -5436,22 +5436,55 @@ body:has(.dp) .guide {
   }
 }
 
-/* juror: connect World ID, a short scan, then the badge */
+/* juror: connect World ID (a real button: dark, with a call to action), a short scan, the badge */
 .dp-wid-btn {
   width: 100%;
   grid-template-columns: 34px 1fr auto;
   font: inherit;
   text-align: left;
-  color: inherit;
   cursor: pointer;
+  background: var(--text);
   border-color: var(--text);
-  transition: box-shadow 0.3s var(--ease-soft);
+  color: var(--bg);
+  animation:
+    dp-rise 0.45s cubic-bezier(0.16, 1, 0.3, 1),
+    dp-wid-call 2.4s ease-in-out 0.6s infinite;
+  transition: transform 0.2s var(--ease-soft);
 }
 .dp-wid-btn:hover {
-  box-shadow: 0 10px 22px -16px var(--text);
+  transform: translateY(-1px);
 }
-.dp-wid-go {
-  font-size: 18px;
+.dp-wid-btn svg {
+  stroke: var(--bg);
+}
+.dp-wid-btn span {
+  color: color-mix(in srgb, var(--bg) 78%, transparent);
+}
+.dp-wid-btn .dp-wid-go {
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.dp-wid-btn .dp-wid-go span {
+  color: inherit;
+}
+@keyframes dp-wid-call {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--text) 35%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 8px color-mix(in srgb, var(--text) 0%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dp-wid-btn {
+    animation: none;
+  }
 }
 .dp-wid.is-scan svg circle:last-child {
   transform-origin: 14px 14px;

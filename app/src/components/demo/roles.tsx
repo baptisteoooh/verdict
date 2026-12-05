@@ -155,10 +155,10 @@ function WorldIdSeat({
       {WID_SCAN_ICON}
       <div>
         <strong>Connect World ID</strong>
-        <span>Only verified humans can judge: one person, one seat.</span>
+        <span>Click to prove you’re human. One person, one seat.</span>
       </div>
-      <span className="dp-wid-go" aria-hidden>
-        →
+      <span className="dp-wid-go">
+        Connect <span aria-hidden>→</span>
       </span>
     </button>
   );
@@ -1687,6 +1687,18 @@ export function JurorRole(p: RoleProps) {
       </>
     );
   }
+
+  // first things first: the visitor takes their seat by connecting World ID
+  if (meta && !missed && meta.status !== "resolved" && wid !== "ok")
+    live =
+      wid === "scan" ? (
+        "Checking with World ID that you’re a unique human…"
+      ) : (
+        <>
+          <b>Step 1: take your juror seat.</b> Click <b>Connect World ID</b> below
+          to prove you’re a unique human. Only verified humans can judge.
+        </>
+      );
 
   // the bond is set when the answer is proposed; until then show the minimum (10 mUSDC)
   const bond =
