@@ -4282,76 +4282,217 @@ body:has(.dp) .guide {
 }
 
 .dp-end {
-  padding-top: 72px;
+  padding-top: 80px;
+  padding-bottom: 96px;
 }
 .dp-end > * {
-  max-width: 860px;
+  max-width: 980px;
+}
+.dp-end .page-title {
+  max-width: 760px;
+  margin-bottom: 40px;
 }
 .dp-kicker {
   margin: 0 0 10px;
   color: var(--text-2);
 }
-/* end screen: one line per role, what you did and what it paid */
+/* end screen: one card per role, what you did and what it paid */
 .dp-end-roles {
   list-style: none;
-  margin: 8px 0 28px;
+  margin: 0 0 56px;
   padding: 0;
   display: grid;
-  gap: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
 }
 .dp-end-roles li {
-  display: grid;
-  grid-template-columns: 130px 170px 1fr;
-  align-items: baseline;
-  gap: 18px;
-  padding: 16px 0;
-  border-top: 1px solid var(--line-2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 26px 28px 28px;
+  border: 1px solid var(--line-2);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--bg) 70%, #fff);
   animation: dp-rise 0.6s var(--ease-soft) both;
-}
-.dp-end-roles li:nth-child(2) { animation-delay: 0.15s; }
-.dp-end-roles li:nth-child(3) { animation-delay: 0.3s; }
-.dp-end-roles li:nth-child(4) { animation-delay: 0.45s; }
-.dp-end-roles li:last-child {
-  border-bottom: 1px solid var(--line-2);
+  animation-delay: calc(var(--i, 0) * 150ms);
 }
 .dp-end-role {
-  font-weight: 600;
+  font-size: 14px;
+  color: var(--text-2);
 }
 .dp-end-roles strong {
-  font-size: 17px;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
 }
 .dp-end-roles strong.is-yes { color: var(--yes-strong); }
 .dp-end-roles strong.is-no { color: var(--no-strong); }
 .dp-end-roles p {
-  margin: 0;
+  margin: 4px 0 0;
   color: var(--text-2);
-  line-height: 1.45;
+  font-size: 16px;
+  line-height: 1.55;
+}
+.dp-end-roles li.is-skipped {
+  background: none;
+  border-style: dashed;
+}
+.dp-end-roles li.is-skipped strong {
+  color: var(--text-2);
 }
 .dp-end-roles li.is-skipped .dp-cancel {
-  margin: 0;
-  grid-column: 2 / -1;
-  text-align: left;
+  margin: 4px 0 0;
+  padding: 0;
+  align-self: flex-start;
+  font-size: 16px;
+  color: var(--text);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 .dp-end-point {
-  margin: 0 0 12px;
-  font-size: 19px;
-  line-height: 1.45;
+  margin: 0 0 48px;
+  padding-left: 24px;
+  border-left: 3px solid var(--yes);
+}
+.dp-end-point p:last-child {
+  margin: 0;
+  max-width: 720px;
+  font-size: 24px;
+  line-height: 1.4;
+  letter-spacing: -0.015em;
 }
 .dp-end-meta {
-  margin: 0 0 32px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0 0 48px;
+  padding: 24px 0 0;
+  border-top: 1px solid var(--line-2);
+}
+.dp-end-meta dt {
+  margin-bottom: 6px;
+  font-size: 14px;
   color: var(--text-2);
+}
+.dp-end-meta dd {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dp-end-meta b {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.dp-end-meta span {
   font-size: 15px;
+  color: var(--text-2);
+  line-height: 1.5;
 }
 .dp-end-meta a {
+  color: var(--text);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 @media (max-width: 720px) {
-  .dp-end-roles li {
+  .dp-end-roles,
+  .dp-end-meta {
     grid-template-columns: 1fr;
-    gap: 4px;
+  }
+  .dp-end-point p:last-child {
+    font-size: 20px;
+  }
+}
+
+/* first time on the roles: a big window, Verdict in three lines */
+.dp-pitch {
+  width: min(720px, calc(100% - 32px));
+  padding: 44px 48px 40px;
+}
+.dp-pitch h2 {
+  margin: 0 0 32px;
+  font-size: 38px;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+}
+.dp-pitch-steps {
+  list-style: none;
+  margin: 0 0 28px;
+  padding: 0;
+  display: grid;
+  gap: 20px;
+}
+.dp-pitch-steps li {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  gap: 16px;
+  align-items: start;
+  animation: dp-rise 0.6s var(--ease-soft) both;
+  animation-delay: calc(var(--i) * 220ms + 250ms);
+}
+.dp-pitch-n {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--line-2);
+  font-weight: 600;
+}
+.dp-pitch-steps strong {
+  display: block;
+  margin: 2px 0 4px;
+  font-size: 19px;
+  font-weight: 600;
+}
+.dp-pitch-steps p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 16.5px;
+  line-height: 1.5;
+}
+.dp-pitch-line {
+  margin: 0 0 32px;
+  padding: 16px 20px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--yes) 10%, var(--bg));
+  font-size: 17px;
+  animation: dp-rise 0.6s var(--ease-soft) 0.95s both;
+}
+.dp-pitch-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line-2);
+}
+.dp-pitch-foot p {
+  margin: 0;
+  max-width: 340px;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.dp-pitch-foot b {
+  color: var(--text);
+}
+@media (max-width: 720px) {
+  .dp-pitch {
+    padding: 32px 24px 28px;
+  }
+  .dp-pitch h2 {
+    font-size: 28px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dp-pitch-steps li,
+  .dp-pitch-line,
+  .dp-end-roles li {
+    animation: none;
   }
 }
 @media (max-width: 1080px) {

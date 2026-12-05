@@ -139,6 +139,23 @@ function rich(s: string): ReactNode {
     );
 }
 
+const PITCH_KEY = "verdict-demo-pitch-seen";
+
+const PITCH = [
+  {
+    t: "Bet on real life",
+    d: "Anyone opens a yes/no market on any event, not only prices.",
+  },
+  {
+    t: "Someone reports the answer",
+    d: "They stake a bond on it. Anyone who knows better can contest.",
+  },
+  {
+    t: "Verified humans decide",
+    d: "A jury of World ID humans votes. Whoever lied loses the bond.",
+  },
+];
+
 export default function DemoPage() {
   const { connection } = useConnection();
   const now = useNow();
@@ -165,6 +182,8 @@ export default function DemoPage() {
   const [setupError, setSetupError] = useState<string | null>(null);
   const [juryEnd, setJuryEnd] = useState<number | null>(null);
   const recapRef = useRef<HTMLDialogElement>(null);
+  const pitchRef = useRef<HTMLDialogElement>(null);
+  const [pitchOpen, setPitchOpen] = useState(false);
 
   const update = useCallback((f: (s: DemoSession) => DemoSession) => {
     setSession((s) => {
@@ -339,6 +358,28 @@ export default function DemoPage() {
     },
     [n, update],
   );
+
+  // the first time the roles appear, a big window says in a few lines what Verdict is
+  useEffect(() => {
+    if (stage !== "roles") return;
+    try {
+      if (localStorage.getItem(PITCH_KEY)) return;
+    } catch {}
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPitchOpen(true);
+  }, [stage]);
+  useEffect(() => {
+    const d = pitchRef.current;
+    if (!d) return;
+    if (pitchOpen && !d.open) d.showModal();
+    if (!pitchOpen && d.open) d.close();
+  }, [pitchOpen]);
+  const closePitch = () => {
+    setPitchOpen(false);
+    try {
+      localStorage.setItem(PITCH_KEY, "1");
+    } catch {}
+  };
 
   // the end-of-role recap opens as a window over the finished market
   useEffect(() => {
@@ -546,7 +587,10 @@ export default function DemoPage() {
           {tried > 0 && (
             <button
               className={`btn btn-lg ${tried === 4 ? "btn-primary" : "btn-quiet"}`}
-              onClick={() => setStage("end")}
+              onClick={() => {
+                setStage("end");
+                window.scrollTo({ top: 0 });
+              }}
             >
               See what you did{" "}
               <span className="btn-arrow" aria-hidden="true">
@@ -591,7 +635,7 @@ export default function DemoPage() {
           <ol className="dp-end-roles">
             {ROLES.map((x, i) =>
               session.done[i] ? (
-                <li key={x.label}>
+                <li key={x.label} style={{ "--i": i } as CSSProperties}>
                   <span className="dp-end-role">{x.label}</span>
                   <strong className={`is-${session.tags[i]?.tone ?? "ink"}`}>
                     {session.tags[i]?.t}
@@ -599,31 +643,56 @@ export default function DemoPage() {
                   <p>{rich(session.recaps[i]?.[i === 0 ? 0 : 2] ?? "")}</p>
                 </li>
               ) : (
-                <li key={x.label} className="is-skipped">
+                <li
+                  key={x.label}
+                  className="is-skipped"
+                  style={{ "--i": i } as CSSProperties}
+                >
                   <span className="dp-end-role">{x.label}</span>
+                  <strong>Not tried yet</strong>
                   <button type="button" className="dp-cancel" onClick={() => open(i)}>
-                    Not tried yet · try it <span aria-hidden>→</span>
+                    Try it <span aria-hidden>→</span>
                   </button>
                 </li>
               ),
             )}
           </ol>
-          <p className="dp-end-point">
-            The point: a false answer cost its author the bond, and verified humans, not the
-            market’s creator, decided what happened.
-          </p>
-          <p className="dp-end-meta">
+          <div className="dp-end-point">
+            <p className="dp-kicker">The point</p>
+            <p>
+              A false answer cost its author the bond. Verified humans, not the
+              market’s creator, decided what happened.
+            </p>
+          </div>
+          <dl className="dp-end-meta">
             {balance !== null && (
-              <>
-                Test account: <b>{money(balance)} mUSDC</b> (you started with 1,000; liquidity stays
-                in its market until it settles).{" "}
-              </>
+              <div>
+                <dt>Test account</dt>
+                <dd>
+                  <b>{money(balance)} mUSDC</b>
+                  <span>
+                    You started with 1,000. Liquidity stays in its market until
+                    it settles.
+                  </span>
+                </dd>
+              </div>
             )}
-            {session.sigs.length} devnet transactions signed ·{" "}
-            <a href={explorerAccount(kp.publicKey.toBase58())} target="_blank" rel="noreferrer">
-              see them on the explorer
-            </a>
-          </p>
+            <div>
+              <dt>On devnet</dt>
+              <dd>
+                <b>{session.sigs.length} transactions</b>
+                <span>
+                  <a
+                    href={explorerAccount(kp.publicKey.toBase58())}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    See them on the explorer ↗
+                  </a>
+                </span>
+              </dd>
+            </div>
+          </dl>
           <div className="hero-actions">
             <Link href="/create" className="btn btn-primary btn-lg">
               Create your own market{" "}
@@ -637,6 +706,44 @@ export default function DemoPage() {
           </div>
         </section>
       )}
+
+      <dialog
+        ref={pitchRef}
+        className="dp-dialog dp-pitch"
+        aria-labelledby="dp-pitch-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          closePitch();
+        }}
+      >
+        <p className="dp-kicker">Verdict in 20 seconds</p>
+        <h2 id="dp-pitch-title">
+          Prediction markets on anything, settled honestly.
+        </h2>
+        <ol className="dp-pitch-steps">
+          {PITCH.map((x, i) => (
+            <li key={x.t} style={{ "--i": i } as CSSProperties}>
+              <span className="dp-pitch-n">{i + 1}</span>
+              <div>
+                <strong>{x.t}</strong>
+                <p>{x.d}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+        <p className="dp-pitch-line">
+          Pyth settles price questions. <b>Verdict settles everything else.</b>
+        </p>
+        <div className="dp-pitch-foot">
+          <p>
+            Now you play each side yourself:{" "}
+            <b>Creator, Trader, Challenger, Juror.</b>
+          </p>
+          <button className="btn btn-primary btn-lg" onClick={closePitch} autoFocus>
+            Show me the roles <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      </dialog>
 
       <dialog
         ref={recapRef}
