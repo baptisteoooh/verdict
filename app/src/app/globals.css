@@ -3286,13 +3286,15 @@ a.mcard.is-featured:hover {
   animation: rail-draw 900ms var(--ease-soft) both;
   animation-delay: calc(var(--i, 0) * 160ms + 250ms);
 }
-.steps-rail li.done:not(:last-child)::after {
+.steps-rail li.done:not(:last-child)::after,
+.steps-rail li.skipped:not(:last-child)::after {
   transform: scaleY(1);
 }
 .steps-rail li.current:not(:last-child)::after {
   transform: scaleY(var(--rp));
 }
-.steps-rail li.done {
+.steps-rail li.done,
+.steps-rail li.skipped {
   opacity: 0.78;
 }
 .steps-rail li.todo .rail-n {

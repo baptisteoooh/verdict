@@ -179,7 +179,7 @@ export function Timeline({
             style={{ "--i": i, "--rp": s.progress ?? 0 } as React.CSSProperties}
           >
             <span className="rail-n" aria-hidden>
-              <span>{s.state === "done" ? CHECK : i + 1}</span>
+              <span>{s.state === "done" ? CHECK : s.state === "skipped" ? "–" : i + 1}</span>
             </span>
             <span className="rail-name">{short[i]}</span>
             {s.state === "current" && (
@@ -192,7 +192,7 @@ export function Timeline({
                 <circle cx="10" cy="11" r="1.3" fill="currentColor" />
               </svg>
             )}
-            {(s.state === "current" || s.state === "done") && s.sub && s.sub !== "—" && (
+            {s.state !== "todo" && s.sub && s.sub !== "—" && (
               <span className="rail-sub">{s.sub}</span>
             )}
             {s.state === "current" && s.desc && <span className="rail-desc">{s.desc}</span>}

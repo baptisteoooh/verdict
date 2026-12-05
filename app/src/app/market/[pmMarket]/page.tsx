@@ -216,9 +216,11 @@ export default function MarketPage() {
             <StatusLine meta={meta} phase={phase} now={now} />
           </p>
           <Timeline meta={meta} pm={pm} bond={bond ? fmtUsdc(bond, 0) : null} layout="rail" />
-          <div className="mk-share">
-            <ShareBlink pmMarket={meta.pmMarket.toBase58()} />
-          </div>
+          {!resolved && (
+            <div className="mk-share">
+              <ShareBlink pmMarket={meta.pmMarket.toBase58()} />
+            </div>
+          )}
         </aside>
       </div>
 
