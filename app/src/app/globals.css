@@ -1492,16 +1492,27 @@ a.case-row:hover {
   padding: 14px 0;
   list-style: none;
 }
-.more > summary::-webkit-details-marker {
+.more > summary,
+.trade-more > summary,
+.case-rules > summary {
+  list-style: none;
+}
+.more > summary::-webkit-details-marker,
+.trade-more > summary::-webkit-details-marker,
+.case-rules > summary::-webkit-details-marker {
   display: none;
 }
-.more > summary::before {
+.more > summary::before,
+.trade-more > summary::before,
+.case-rules > summary::before {
   content: "+";
   display: inline-block;
   width: 18px;
   color: var(--text-3);
 }
-.more[open] > summary::before {
+.more[open] > summary::before,
+.trade-more[open] > summary::before,
+.case-rules[open] > summary::before {
   content: "–";
 }
 
