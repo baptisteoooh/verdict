@@ -1,5 +1,5 @@
 // Create a Verdict market on devnet (CPI into pm-AMM). Usage:
-//   ADMIN_KEYPAIR=... node create-market.cjs "Question?" "Rules" <durationSecs> [initialPriceBps]
+//   ADMIN_KEYPAIR=... node create-market.cjs "Question?" "Rules" <durationSecs> [initialPriceBps] [fallback yes|no]
 const fs = require("fs");
 const crypto = require("crypto");
 const anchor = require("@anchor-lang/core");
@@ -14,7 +14,7 @@ const TOKEN = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 const ATA = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 const idl = JSON.parse(fs.readFileSync(process.env.IDL_PATH || "./verdict.json", "utf8"));
 
-const [question, rules = "", duration = "420", priceBps = "5000"] = process.argv.slice(2);
+const [question, rules = "", duration = "420", priceBps = "5000", fallback = "no"] = process.argv.slice(2);
 
 (async () => {
   const creator = Keypair.fromSecretKey(
@@ -40,7 +40,7 @@ const [question, rules = "", duration = "420", priceBps = "5000"] = process.argv
   const endTs = new anchor.BN(Math.floor(Date.now() / 1000) + Number(duration));
 
   const sig = await program.methods
-    .createMarket(marketId, endTs, question, rules, Number(priceBps))
+    .createMarket(marketId, endTs, question, rules, Number(priceBps), fallback === "yes" ? { yes: {} } : { no: {} })
     .accounts({
       creator: creator.publicKey,
       config,

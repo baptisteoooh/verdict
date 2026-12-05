@@ -267,6 +267,7 @@ export async function openRobotMarket(
     question: spec.question,
     rules: spec.rules,
     initialPriceBps: spec.priceBps,
+    fallback: "no",
   });
   await sendAs(connection, maker, ixs);
   const deposit = await buildDepositLiquidity(

@@ -101,6 +101,13 @@ export default function HowItWorks() {
                 and it needs at least double the bond.
               </p>
             </li>
+            <li className="reveal">
+              <strong>No market stays stuck.</strong>
+              <p>
+                The creator picks a default answer up front. If two disputes in a row end without a jury decision,
+                anyone can settle the market to it.
+              </p>
+            </li>
           </ul>
         </div>
       </section>

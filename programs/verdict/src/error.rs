@@ -56,4 +56,6 @@ pub enum VerdictError {
     MathOverflow,
     #[msg("Parties to the dispute that was just aborted cannot propose the next answer")]
     PartyOfAbortedRound,
+    #[msg("Disputes on this market ended without a decision too many times: it settles to its fallback answer")]
+    FallbackDue,
 }

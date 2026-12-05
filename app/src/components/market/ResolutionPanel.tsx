@@ -19,6 +19,7 @@ import {
   decision,
   disputePayout,
   fetchVote,
+  FALLBACK_AFTER_ABORTS,
   finalizeWinner,
   jurorShare,
   majoritySide,
@@ -345,12 +346,41 @@ export function ResolutionPanel({
           Still no decision after {meta.maxExtensions} extension{meta.maxExtensions === 1 ? "" : "s"} (
           {tie ? "the jury is tied" : `quorum not reached, ${totalVotes(meta)} of ${meta.minVotes} votes`}). Anyone can abort
           the dispute: {whoIs(meta.proposer)} and {whoIs(meta.challenger)} each get {fmtUsdc(refund)} mUSDC back (their
-          bond minus a 20% penalty), the {fmtUsdc(penalty.muln(2))} mUSDC in penalties is burned, and the market
-          reopens for a new proposal by someone else (round {meta.round + 2}) with a bond of at least{" "}
-          {fmtUsdc(BN.min(meta.bondAmount.muln(2), meta.maxBond))} mUSDC.
+          bond minus a 20% penalty), the {fmtUsdc(penalty.muln(2))} mUSDC in penalties is burned
+          {meta.fallback && meta.round + 1 >= FALLBACK_AFTER_ABORTS ? (
+            <>
+              . This is the second dispute without a decision, so the market then settles to the creator’s default
+              answer, <SideTag side={meta.fallback} />.
+            </>
+          ) : (
+            <>
+              , and the market reopens for a new proposal by someone else (round {meta.round + 2}) with a bond of at
+              least {fmtUsdc(BN.min(meta.bondAmount.muln(2), meta.maxBond))} mUSDC.
+            </>
+          )}
         </p>
         <button className="btn btn-primary btn-lg btn-block" disabled={needWallet || !!busy} onClick={abort}>
           Abort the dispute (bonds refunded minus 20%)
+        </button>
+      </>
+    );
+  } else if (phase === "fallback" && meta.fallback) {
+    body = (
+      <>
+        <p className="lead" style={{ marginTop: 0 }}>
+          Ready to settle as <SideTag side={meta.fallback} />, the answer the creator chose for this case.
+        </p>
+        <p className="stakes">
+          {meta.round} disputes in a row ended without a jury decision, so the market takes no new proposal: anyone can
+          settle it to its default answer. Both bonds were already refunded minus the burned penalty
+          {bountyNow.gtn(0) ? <>; the {fmtUsdc(bountyNow)} mUSDC bounty goes back to {whoIs(meta.creator)}</> : null}.
+        </p>
+        <button
+          className="btn btn-primary btn-lg btn-block"
+          disabled={needWallet || !!busy}
+          onClick={() => finalize("Settle to the default answer")}
+        >
+          Settle to the default answer
         </button>
       </>
     );
@@ -436,6 +466,7 @@ export function ResolutionPanel({
     finalizable: "Settle the market",
     extendable: "Extend the vote",
     abortable: "End the dispute",
+    fallback: "Settle the market",
     resolved: "Your payout",
   }[phase];
   return (

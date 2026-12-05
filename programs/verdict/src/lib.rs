@@ -39,6 +39,7 @@ pub mod verdict {
         question: String,
         rules: String,
         initial_price_bps: u16,
+        fallback: Outcome,
     ) -> Result<()> {
         instructions::create_market::handle_create_market(
             ctx,
@@ -47,6 +48,7 @@ pub mod verdict {
             question,
             rules,
             initial_price_bps,
+            fallback,
         )
     }
 

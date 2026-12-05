@@ -116,6 +116,11 @@ export interface MetaView {
   bounty: BN;
   jurorPool: BN;
   majorityVotes: number;
+  /**
+   * The answer the market settles to if its disputes keep ending without a decision, chosen by
+   * the creator. null on markets created before the program had it: those reopen forever.
+   */
+  fallback: Side | null;
 }
 
 export interface VoteView {
@@ -170,6 +175,7 @@ function toMeta(address: PublicKey, a: any): MetaView {
     bounty: a.bounty,
     jurorPool: a.jurorPool,
     majorityVotes: a.majorityVotes,
+    fallback: a.fallback && !("unset" in a.fallback) ? enumKey<Side>(a.fallback) : null,
   };
 }
 
@@ -314,6 +320,17 @@ export function decision(meta: MetaView): Side | null {
   return quorumMet(meta) ? majoritySide(meta) : null;
 }
 
+/** Aborted disputes after which a market settles to its fallback answer (program FALLBACK_AFTER_ABORTS). */
+export const FALLBACK_AFTER_ABORTS = 2;
+
+/**
+ * The answer the market must now settle to: its disputes ended without a decision
+ * FALLBACK_AFTER_ABORTS times, so the program takes no new proposal and anyone can settle it.
+ */
+export function fallbackDue(meta: MetaView): Side | null {
+  return meta.status === "open" && meta.round >= FALLBACK_AFTER_ABORTS ? meta.fallback : null;
+}
+
 /** An undecided vote is extended by finalize while extensions remain; after that it can only be aborted. */
 export function undecidedAction(meta: MetaView): "extend" | "abort" {
   return meta.extensions < meta.maxExtensions ? "extend" : "abort";
@@ -325,6 +342,8 @@ export function undecidedAction(meta: MetaView): "extend" | "abort" {
  * mUSDC account works (we pass the proposer's).
  */
 export function finalizeWinner(meta: MetaView): PublicKey {
+  // Settling to the fallback answer returns the bounty to the creator, who funded it.
+  if (fallbackDue(meta)) return meta.creator;
   if (meta.status === "disputed") {
     const side = decision(meta);
     if (side && side !== meta.proposedOutcome) return meta.challenger;
@@ -370,6 +389,8 @@ export async function buildCreateMarket(
     question: string;
     rules: string;
     initialPriceBps: number;
+    /** What the market settles to if two disputes in a row end without a decision. */
+    fallback: Side;
   },
 ): Promise<{ ixs: TransactionInstruction[]; pmMarket: PublicKey }> {
   const program = verdictProgram(connection);
@@ -379,7 +400,14 @@ export async function buildCreateMarket(
   const meta = marketMetaPda(pmMarket);
   const authority = authorityPda(pmMarket);
   const ix = await program.methods
-    .createMarket(args.marketId, new BN(args.endTs), args.question, args.rules, args.initialPriceBps)
+    .createMarket(
+      args.marketId,
+      new BN(args.endTs),
+      args.question,
+      args.rules,
+      args.initialPriceBps,
+      outcomeArg(args.fallback),
+    )
     .accountsStrict({
       creator: args.creator,
       config: configPda(),

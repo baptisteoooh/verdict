@@ -40,6 +40,10 @@ pub const MAX_PROOF_LEN: usize = 512;
 /// over is never free. Burned rather than added to the bounty: a bounty that grows with every
 /// stall would reward whoever caused the stall and then re-proposed the truth.
 pub const ABORT_PENALTY_BPS: u64 = 2_000;
+/// After this many aborted disputes a market stops taking proposals and settles to the answer
+/// its creator chose at creation. Without it, a market that never finds enough eligible jurors
+/// would stay unresolved forever.
+pub const FALLBACK_AFTER_ABORTS: u8 = 2;
 /// A juror may hold up to this many YES or NO base units (1 token at pm-AMM's 6 decimals) and
 /// still vote: anyone can send a few tokens to a juror, and an exact zero let that keep jurors
 /// off a jury for a fraction of a cent.

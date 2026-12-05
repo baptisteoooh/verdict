@@ -451,6 +451,7 @@ export function CreatorRole(p: RoleProps) {
           question: q.trim(),
           rules,
           initialPriceBps: odds * 100,
+          fallback: "no",
         });
         const sig = await p.send(ixs);
         pm = pmMarket;

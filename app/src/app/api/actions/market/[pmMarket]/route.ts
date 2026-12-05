@@ -27,6 +27,7 @@ import {
   buildPropose,
   buildVote,
   bondDoubled,
+  FALLBACK_AFTER_ABORTS,
   fetchMetaByPmMarket,
   fetchVaultBalance,
   isPosition,
@@ -133,8 +134,10 @@ function stateLine({ meta, phase, now, bond }: Snapshot): string {
       return `The jury vote ended without a decision (${totalVotes(meta)}/${meta.minVotes} votes for quorum, or a tie). Finalizing from the Verdict app extends the vote. ${bounty}`;
     case "abortable":
       return `The jury reached no decision after every extension. The dispute can be aborted from the Verdict app, which refunds each bond minus a 20% penalty (both penalties are burned) and reopens the market for a new proposer, with at least double the bond. ${bounty}`;
+    case "fallback":
+      return `Two disputes in a row ended without a jury decision, so the market takes no new proposal. Anyone can settle it from the Verdict app to the creator's default answer, ${meta.fallback ? SIDE(meta.fallback) : "unknown"}. ${bounty}`;
     case "resolved":
-      return `Resolved ${SIDE(meta.finalOutcome)}${meta.disputed ? ` by a jury vote (${meta.votesYes} YES, ${meta.votesNo} NO)` : ", unchallenged"} on ${fmtUtc(meta.resolvedTs)}. Nothing left to do here.`;
+      return `Resolved ${SIDE(meta.finalOutcome)}${meta.disputed ? ` by a jury vote (${meta.votesYes} YES, ${meta.votesNo} NO)` : meta.round >= FALLBACK_AFTER_ABORTS ? ", the creator's default answer after two disputes without a jury decision," : ", unchallenged"} on ${fmtUtc(meta.resolvedTs)}. Nothing left to do here.`;
   }
 }
 
@@ -146,6 +149,7 @@ function idleLabel({ meta, phase }: Snapshot): string {
     case "trading":
       return "Trading open";
     case "finalizable":
+    case "fallback":
       return "Ready to finalize";
     case "extendable":
     case "abortable":

@@ -111,6 +111,7 @@ pub fn handle_propose(ctx: Context<Propose>, outcome: Outcome) -> Result<()> {
         let meta = &ctx.accounts.market_meta;
         require!(meta.status == MarketStatus::Open, VerdictError::WrongStatus);
         require!(now >= meta.end_ts, VerdictError::MarketNotEnded);
+        require!(meta.fallback_due().is_none(), VerdictError::FallbackDue);
         // The two parties of an aborted dispute sit out the next proposal, so stalling a dispute
         // and then re-proposing the truth can't be used to take the bounty. (Both are cleared
         // when the market is fresh: no real signer is the default key.)
@@ -276,6 +277,13 @@ pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
                 }
             }
         }
+        // Disputes kept ending without a decision: settle to the creator's fallback answer. Both
+        // bonds were already refunded (minus the burned penalty) when each dispute was aborted,
+        // so only the bounty is left: it goes back to the creator, who funded it.
+        MarketStatus::Open => match meta.fallback_due() {
+            Some(outcome) => (outcome, meta.creator, 0u64, 0u64, 0u32, false),
+            None => return err!(VerdictError::WrongStatus),
+        },
         _ => return err!(VerdictError::WrongStatus),
     };
 

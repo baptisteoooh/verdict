@@ -6,6 +6,26 @@ pub enum Outcome {
     No,
 }
 
+/// What a market settles to when its disputes keep ending without a decision, chosen by the
+/// creator before anyone trades. `Unset` is how markets created before this field read it (their
+/// spare bytes are zero): they keep the old behaviour of reopening after every aborted dispute.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, InitSpace, Debug)]
+pub enum Fallback {
+    Unset,
+    Yes,
+    No,
+}
+
+impl Fallback {
+    pub fn outcome(self) -> Option<Outcome> {
+        match self {
+            Fallback::Unset => None,
+            Fallback::Yes => Some(Outcome::Yes),
+            Fallback::No => Some(Outcome::No),
+        }
+    }
+}
+
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, InitSpace, Debug)]
 pub enum MarketStatus {
     /// Trading on pm-AMM; nobody has proposed an outcome yet (or a failed dispute reopened it).
@@ -87,6 +107,20 @@ pub struct MarketMeta {
     pub bump: u8,
     pub escrow_bump: u8,
     pub authority_bump: u8,
+    /// Appended last so that markets created before it still deserialize (as `Unset`).
+    pub fallback: Fallback,
+}
+
+impl MarketMeta {
+    /// The answer this market must now settle to: set once its disputes have been aborted
+    /// `FALLBACK_AFTER_ABORTS` times. No new proposal is taken after that.
+    pub fn fallback_due(&self) -> Option<Outcome> {
+        if self.status == MarketStatus::Open && self.round >= crate::constants::FALLBACK_AFTER_ABORTS {
+            self.fallback.outcome()
+        } else {
+            None
+        }
+    }
 }
 
 /// One per World ID nullifier: a human can register only one juror wallet.

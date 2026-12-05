@@ -82,7 +82,7 @@ export default function JuryPage() {
     (markets ?? []).map((m) => m.meta).filter((m) => ps.includes(phaseOf(m, now)));
   const challengeable = byPhase(["challenge"]);
   const needProposal = byPhase(["awaiting"]);
-  const toSettle = byPhase(["finalizable", "extendable", "abortable"]).filter((m) => m.status !== "disputed");
+  const toSettle = byPhase(["finalizable", "extendable", "abortable", "fallback"]).filter((m) => m.status !== "disputed");
   const decided = (markets ?? [])
     .map((m) => m.meta)
     .filter((m) => m.status === "resolved" && m.disputed)

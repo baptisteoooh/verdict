@@ -10,7 +10,7 @@ import { phaseOf, sideLabel, type Phase } from "@/lib/phase";
 import { RulingRecord } from "@/components/market/Ruling";
 import BN from "bn.js";
 import { fmtAmount, fmtBondRule, fmtDate, fmtDuration, fmtUsdc, shortAddr } from "@/lib/format";
-import { bondDoubled, proposalBond, totalVotes, type MetaView } from "@/lib/verdict";
+import { FALLBACK_AFTER_ABORTS, bondDoubled, proposalBond, totalVotes, type MetaView } from "@/lib/verdict";
 import { explorerAccount } from "@/lib/constants";
 import { whoIs } from "@/lib/demo/personas";
 import { describeError } from "@/lib/errors";
@@ -268,10 +268,14 @@ function StatusLine({ meta: m, phase, now }: { meta: MetaView; phase: Phase; now
       return <>No decision yet · anyone can extend the vote</>;
     case "abortable":
       return <>Stalled · anyone can end this dispute</>;
+    case "fallback":
+      return <>No jury decision twice · anyone can settle it to the default answer</>;
     default:
       return (
         <>
-          Resolved {sideLabel(m.finalOutcome)} · {m.disputed ? "by jury vote" : "unchallenged"} · {fmtDate(m.resolvedTs)}
+          Resolved {sideLabel(m.finalOutcome)} ·{" "}
+          {m.disputed ? "by jury vote" : m.round >= FALLBACK_AFTER_ABORTS ? "creator’s default answer" : "unchallenged"} ·{" "}
+          {fmtDate(m.resolvedTs)}
         </>
       );
   }

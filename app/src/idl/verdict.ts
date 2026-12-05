@@ -546,6 +546,14 @@ export type Verdict = {
         {
           "name": "initialPriceBps",
           "type": "u16"
+        },
+        {
+          "name": "fallback",
+          "type": {
+            "defined": {
+              "name": "outcome"
+            }
+          }
         }
       ]
     },
@@ -1513,6 +1521,11 @@ export type Verdict = {
       "code": 6026,
       "name": "partyOfAbortedRound",
       "msg": "Parties to the dispute that was just aborted cannot propose the next answer"
+    },
+    {
+      "code": 6027,
+      "name": "fallbackDue",
+      "msg": "Disputes on this market ended without a decision too many times: it settles to its fallback answer"
     }
   ],
   "types": [
@@ -1659,6 +1672,28 @@ export type Verdict = {
           {
             "name": "votesNo",
             "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "fallback",
+      "docs": [
+        "What a market settles to when its disputes keep ending without a decision, chosen by the",
+        "creator before anyone trades. `Unset` is how markets created before this field read it (their",
+        "spare bytes are zero): they keep the old behaviour of reopening after every aborted dispute."
+      ],
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "unset"
+          },
+          {
+            "name": "yes"
+          },
+          {
+            "name": "no"
           }
         ]
       }
@@ -1893,6 +1928,17 @@ export type Verdict = {
           {
             "name": "authorityBump",
             "type": "u8"
+          },
+          {
+            "name": "fallback",
+            "docs": [
+              "Appended last so that markets created before it still deserialize (as `Unset`)."
+            ],
+            "type": {
+              "defined": {
+                "name": "fallback"
+              }
+            }
           }
         ]
       }

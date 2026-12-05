@@ -8,7 +8,7 @@ use crate::{
     constants::*,
     error::VerdictError,
     pm_amm,
-    state::{Config, MarketMeta, MarketStatus, Outcome},
+    state::{Config, Fallback, MarketMeta, MarketStatus, Outcome},
 };
 
 #[derive(Accounts)]
@@ -86,6 +86,7 @@ pub fn handle_create_market(
     question: String,
     rules: String,
     initial_price_bps: u16,
+    fallback: Outcome,
 ) -> Result<()> {
     let now = Clock::get()?.unix_timestamp;
     require!(
@@ -212,6 +213,10 @@ pub fn handle_create_market(
     meta.bump = ctx.bumps.market_meta;
     meta.escrow_bump = ctx.bumps.escrow;
     meta.authority_bump = authority_bump;
+    meta.fallback = match fallback {
+        Outcome::Yes => Fallback::Yes,
+        Outcome::No => Fallback::No,
+    };
     Ok(())
 }
 

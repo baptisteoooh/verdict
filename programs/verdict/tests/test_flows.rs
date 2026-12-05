@@ -9,7 +9,7 @@ use {
             instruction::{AccountMeta, Instruction},
             system_program,
         },
-        AccountDeserialize, InstructionData, ToAccountMetas,
+        AccountDeserialize, AccountSerialize, InstructionData, ToAccountMetas,
     },
     anchor_spl::{associated_token::get_associated_token_address, token::spl_token},
     litesvm::LiteSVM,
@@ -291,6 +291,16 @@ fn create_market_metas(env: &Env, creator: &Pubkey, m: &Mkt) -> Vec<AccountMeta>
 }
 
 fn create_market(env: &mut Env, creator: &Keypair, market_id: u64, duration: i64) -> Result<Mkt, String> {
+    create_market_with(env, creator, market_id, duration, Outcome::No)
+}
+
+fn create_market_with(
+    env: &mut Env,
+    creator: &Keypair,
+    market_id: u64,
+    duration: i64,
+    fallback: Outcome,
+) -> Result<Mkt, String> {
     let m = mkt_accounts(env, market_id);
     let end_ts = now(env) + duration;
     let ix = Instruction::new_with_bytes(
@@ -301,6 +311,7 @@ fn create_market(env: &mut Env, creator: &Keypair, market_id: u64, duration: i64
             question: "Will the summit end with a signed agreement?".into(),
             rules: "YES if both governments publish a signed text before Dec 31.".into(),
             initial_price_bps: 5000,
+            fallback,
         }
         .data(),
         create_market_metas(env, &creator.pubkey(), &m),
@@ -703,6 +714,87 @@ fn no_quorum_extends_then_aborts_and_reopens_for_a_new_round() {
     assert_eq!(usdc_of(&env, &c), 100 * USDC + MIN_BOND);
 }
 
+/// Two disputes in a row that end without a decision: the market stops taking proposals and
+/// anyone can settle it to the answer its creator chose at creation; the bounty goes back to the
+/// creator.
+#[test]
+fn two_aborted_disputes_settle_the_market_to_its_fallback_answer() {
+    let mut env = setup();
+    let creator = user(&mut env, 100 * USDC);
+    let a = juror(&mut env, 100 * USDC);
+    let b = juror(&mut env, 100 * USDC);
+    let c = juror(&mut env, 100 * USDC);
+    let d = juror(&mut env, 100 * USDC);
+    let e = juror(&mut env, 100 * USDC);
+    let m = create_market_with(&mut env, &creator, 7070, 360, Outcome::No).unwrap();
+    assert_eq!(meta(&env, &m).fallback, Fallback::No);
+    fund_bounty(&mut env, &m, &creator, 20 * USDC).unwrap();
+    warp(&mut env, 361);
+
+    for (p, ch) in [(&a, &b), (&c, &d)] {
+        propose(&mut env, &m, p, Outcome::Yes).unwrap();
+        challenge(&mut env, &m, ch).unwrap();
+        warp(&mut env, VOTE_SECS + 1);
+        finalize(&mut env, &m, &creator, &p.pubkey()).expect("extension");
+        warp(&mut env, VOTE_SECS + 1);
+        if meta(&env, &m).round == 0 {
+            abort(&mut env, &m, &creator, &p.pubkey(), &ch.pubkey()).expect("first abort");
+            // One abort is not enough: the market reopens and settling to the fallback is refused.
+            assert_err(finalize(&mut env, &m, &e, &creator.pubkey()), VerdictError::WrongStatus);
+        } else {
+            abort(&mut env, &m, &creator, &p.pubkey(), &ch.pubkey()).expect("second abort");
+        }
+    }
+    let mm = meta(&env, &m);
+    assert_eq!((mm.status, mm.round), (MarketStatus::Open, 2));
+    assert_err(propose(&mut env, &m, &e, Outcome::Yes), VerdictError::FallbackDue);
+    assert_err(finalize(&mut env, &m, &e, &e.pubkey()), VerdictError::BadTokenOwner);
+
+    let before = usdc_of(&env, &creator);
+    finalize(&mut env, &m, &e, &creator.pubkey()).expect("settle to the fallback answer");
+    let mm = meta(&env, &m);
+    assert_eq!(mm.status, MarketStatus::Resolved);
+    assert_eq!(mm.final_outcome, Outcome::No);
+    assert!(!mm.disputed);
+    assert_eq!(pm_resolved(&env, &m).1, 2, "pm-AMM resolved NO");
+    assert_eq!(usdc_of(&env, &creator), before + 20 * USDC, "bounty back to the creator");
+    assert_eq!(token_balance(&env, m.escrow), 0);
+}
+
+/// Markets created before the fallback field read it as `Unset` (their spare bytes are zero) and
+/// keep reopening after every aborted dispute, as before.
+#[test]
+fn markets_without_a_fallback_keep_reopening() {
+    let mut env = setup();
+    let creator = user(&mut env, 0);
+    let js: Vec<Keypair> = (0..5).map(|_| juror(&mut env, 100 * USDC)).collect();
+    let m = create_market(&mut env, &creator, 7171, 360).unwrap();
+    // Rewrite the account as an old one: the serialized struct without its last byte.
+    let mut acct = env.svm.get_account(&m.meta).unwrap();
+    let mut mm = meta(&env, &m);
+    mm.fallback = Fallback::Unset;
+    let mut bytes = Vec::new();
+    mm.try_serialize(&mut bytes).unwrap();
+    let len = bytes.len() - 1;
+    acct.data[..len].copy_from_slice(&bytes[..len]);
+    acct.data[len..].fill(0);
+    env.svm.set_account(m.meta, acct).unwrap();
+    assert_eq!(meta(&env, &m).fallback, Fallback::Unset);
+
+    warp(&mut env, 361);
+    for i in 0..2 {
+        let (p, ch) = (&js[2 * i], &js[2 * i + 1]);
+        propose(&mut env, &m, p, Outcome::Yes).unwrap();
+        challenge(&mut env, &m, ch).unwrap();
+        warp(&mut env, VOTE_SECS + 1);
+        finalize(&mut env, &m, &creator, &p.pubkey()).expect("extension");
+        warp(&mut env, VOTE_SECS + 1);
+        abort(&mut env, &m, &creator, &p.pubkey(), &ch.pubkey()).expect("abort");
+    }
+    assert_eq!(meta(&env, &m).round, 2);
+    propose(&mut env, &m, &js[4], Outcome::Yes).expect("still takes proposals");
+}
+
 #[test]
 fn escalating_bond_is_capped_at_the_market_max() {
     let mut env = setup();
@@ -843,6 +935,7 @@ fn rejects_short_markets_and_spoofed_pm_accounts() {
             question: "q".into(),
             rules: "".into(),
             initial_price_bps: 5000,
+            fallback: Outcome::No,
         }
         .data(),
         create_market_metas(&env, &creator.pubkey(), &spoof),

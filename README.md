@@ -59,6 +59,10 @@ where someone has to judge what happened.
    after that the dispute is aborted: each party gets 80% of its bond back, the other 20% is burned,
    neither party may make the next proposal, and its bond doubles (up to the market's max bond) —
    stalling is never free, and it can't be used to grab the bounty.
+8. **No market stays stuck** — the creator picks a default answer when opening the market. If two
+   disputes in a row end without a jury decision (for example because too few eligible jurors exist),
+   the market stops taking proposals and anyone can settle it to that answer; the bounty goes back to
+   the creator.
 
 Lying costs money and telling the truth pays.
 

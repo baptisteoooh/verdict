@@ -1,4 +1,4 @@
-import { decision, undecidedAction, type MetaView, type Side } from "./verdict";
+import { decision, fallbackDue, undecidedAction, type MetaView, type Side } from "./verdict";
 
 /**
  * Fine-grained lifecycle phase, derived from the on-chain status and the clock.
@@ -9,6 +9,7 @@ import { decision, undecidedAction, type MetaView, type Side } from "./verdict";
  * - finalizable: proposed and unchallenged past the window, or jury vote over with a decision
  * - extendable:  jury vote over without a decision (no quorum or a tie); finalize extends it
  * - abortable:   still no decision after every extension; the dispute can only be aborted
+ * - fallback:    two disputes ended without a decision; anyone settles it to the creator's default
  * - resolved:    pm-AMM market resolved through Verdict
  */
 export type Phase =
@@ -19,11 +20,13 @@ export type Phase =
   | "finalizable"
   | "extendable"
   | "abortable"
+  | "fallback"
   | "resolved";
 
 export function phaseOf(meta: MetaView, now: number): Phase {
   switch (meta.status) {
     case "open":
+      if (fallbackDue(meta)) return "fallback";
       return now < meta.endTs ? "trading" : "awaiting";
     case "proposed":
       return now < meta.proposalTs + meta.livenessSecs ? "challenge" : "finalizable";
@@ -59,6 +62,7 @@ export function phaseRank(p: Phase): number {
     challenge: 1,
     extendable: 2,
     abortable: 2,
+    fallback: 2,
     finalizable: 2,
     awaiting: 3,
     trading: 4,
@@ -75,6 +79,7 @@ export const PHASE_INFO: Record<Phase, { label: string; tone: "trading" | "actio
   finalizable: { label: "Ready to settle", tone: "action", next: "Anyone can settle it" },
   extendable: { label: "No decision yet", tone: "stalled", next: "Anyone can extend the vote" },
   abortable: { label: "Stalled", tone: "stalled", next: "Anyone can end this dispute" },
+  fallback: { label: "Settles to its default", tone: "action", next: "Anyone can settle it to the creator's default answer" },
   resolved: { label: "Resolved", tone: "done", next: "Resolved" },
 };
 

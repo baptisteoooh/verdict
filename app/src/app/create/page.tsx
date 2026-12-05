@@ -9,7 +9,7 @@ import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { useTx } from "@/components/TxProvider";
 import { useBalances, useConfig } from "@/hooks/useVerdict";
 import { useNow } from "@/hooks/useClock";
-import { buildCreateMarket, randomMarketId } from "@/lib/verdict";
+import { buildCreateMarket, randomMarketId, type Side } from "@/lib/verdict";
 import { buildDepositLiquidity } from "@/lib/pmamm";
 import { MAX_QUESTION_BYTES, MAX_RULES_BYTES, MIN_DURATION_SECS, MUSDC_MINT } from "@/lib/constants";
 import { fmtAmount, fmtDate, fmtDuration, fmtUsdc, parseAmount, utf8Len } from "@/lib/format";
@@ -34,6 +34,7 @@ export default function CreatePage() {
 
   const [question, setQuestion] = useState("");
   const [rules, setRules] = useState("");
+  const [fallback, setFallback] = useState<Side>("no");
   const [preset, setPreset] = useState<PresetId>("demo");
   const [customMinutes, setCustomMinutes] = useState("30");
   const [priceBps, setPriceBps] = useState(5000);
@@ -81,6 +82,7 @@ export default function CreatePage() {
         question: question.trim(),
         rules: rules.trim(),
         initialPriceBps: priceBps,
+        fallback,
       });
       pmMarketAddr = pmMarket.toBase58();
       return ixs;
@@ -148,6 +150,20 @@ export default function CreatePage() {
               <span className={`count ${rLen > MAX_RULES_BYTES ? "over" : ""}`}>
                 {rLen}/{MAX_RULES_BYTES}
               </span>
+              <div className="fallback-pick">
+                <span className="label" id="fb">If the jury can&apos;t decide</span>
+                <div className="seg" role="group" aria-labelledby="fb">
+                  {(["no", "yes"] as const).map((s) => (
+                    <button type="button" key={s} aria-pressed={fallback === s} onClick={() => setFallback(s)}>
+                      Settle {s === "yes" ? "Yes" : "No"}
+                    </button>
+                  ))}
+                </div>
+                <span className="hint">
+                  Only if two disputes in a row end without a jury decision. Pick the safe default, usually
+                  “it didn&apos;t happen”.
+                </span>
+              </div>
             </div>
           </div>
 
@@ -276,6 +292,10 @@ export default function CreatePage() {
                 <dd>
                   {mins(config.voteSecs)}, {config.minVotes} votes
                 </dd>
+              </div>
+              <div>
+                <dt>If no jury decides twice</dt>
+                <dd>Settles {fallback === "yes" ? "Yes" : "No"}</dd>
               </div>
               <div>
                 <dt>Cost to create</dt>

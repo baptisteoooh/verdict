@@ -5886,3 +5886,13 @@ body:has(.dp) .guide {
     transform: none;
   }
 }
+
+/* create form: fallback answer, under the resolution rules */
+.fallback-pick {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+}
+.fallback-pick .seg {
+  justify-self: start;
+}

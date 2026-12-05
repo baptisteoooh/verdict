@@ -147,6 +147,8 @@ export function Timeline({
       ? { name: "Resolved", state: "todo", sub: "Waiting for finalize" }
       : phase === "abortable"
         ? { name: "Resolved", state: "todo", sub: "Not this round" }
+      : phase === "fallback" && meta.fallback
+        ? { name: "Resolved", state: "todo", sub: <>Settles {sideLabel(meta.fallback)}, the creator’s default</> }
       : { name: "Resolved", state: "todo", sub: "—" };
 
   trading.desc = "Anyone can buy Yes or No.";
