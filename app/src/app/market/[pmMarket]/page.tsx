@@ -1,19 +1,20 @@
 "use client";
-import { useMemo } from "react";
+import { useMemo, type CSSProperties } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { PublicKey } from "@solana/web3.js";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useBalances, useMarket } from "@/hooks/useVerdict";
 import { useNow } from "@/hooks/useClock";
-import { phaseOf } from "@/lib/phase";
+import { phaseOf, sideLabel, type Phase } from "@/lib/phase";
 import { RulingRecord } from "@/components/market/Ruling";
-import { fmtAmount, fmtBondRule, fmtCents, fmtDate, fmtUsdc, shortAddr } from "@/lib/format";
-import { bondDoubled, proposalBond, totalVotes } from "@/lib/verdict";
+import BN from "bn.js";
+import { fmtAmount, fmtBondRule, fmtDate, fmtDuration, fmtUsdc, shortAddr } from "@/lib/format";
+import { bondDoubled, proposalBond, totalVotes, type MetaView } from "@/lib/verdict";
 import { explorerAccount } from "@/lib/constants";
 import { whoIs } from "@/lib/demo/personas";
 import { describeError } from "@/lib/errors";
-import { Skeleton, StatusBadge } from "@/components/ui";
+import { Skeleton } from "@/components/ui";
 import { Timeline } from "@/components/market/Timeline";
 import { TradePanel } from "@/components/market/TradePanel";
 import { ResolutionPanel } from "@/components/market/ResolutionPanel";
@@ -64,11 +65,11 @@ export default function MarketPage() {
 
   const resolved = meta.status === "resolved";
   const acting = phase !== "trading" && !resolved;
-  const caseNo = meta.marketId.toString(16).slice(-6).toUpperCase();
+  const bounty = resolved ? meta.bounty : meta.bounty.add(fees ?? new BN(0));
 
   const rules = (
     <section className="panel">
-      <h2 className="panel-title">Resolution rules{acting ? ", read before you act" : ""}</h2>
+      <h2 className="panel-title">Rules{acting ? ": read them before you act" : ""}</h2>
       <p className="rules">{meta.rules || "No rules were given. Jurors will judge by the question alone."}</p>
     </section>
   );
@@ -87,6 +88,8 @@ export default function MarketPage() {
             {bondDoubled(meta) && ", at least double the bond of the aborted dispute"}
           </div>
         </dd>
+        <dt>Case number</dt>
+        <dd>{meta.marketId.toString(16).slice(-6).toUpperCase()}</dd>
         <dt>Dispute round</dt>
         <dd className="num">
           {meta.round + 1}
@@ -113,13 +116,13 @@ export default function MarketPage() {
         </dd>
         <dt>pm-AMM market</dt>
         <dd>
-          <a href={explorerAccount(meta.pmMarket.toBase58())} target="_blank" rel="noreferrer" className="mono">
+          <a href={explorerAccount(meta.pmMarket.toBase58())} target="_blank" rel="noreferrer">
             {shortAddr(meta.pmMarket.toBase58())}
           </a>
         </dd>
         <dt>Verdict record</dt>
         <dd>
-          <a href={explorerAccount(meta.address.toBase58())} target="_blank" rel="noreferrer" className="mono">
+          <a href={explorerAccount(meta.address.toBase58())} target="_blank" rel="noreferrer">
             {shortAddr(meta.address.toBase58())}
           </a>
         </dd>
@@ -127,18 +130,10 @@ export default function MarketPage() {
     </details>
   );
 
-  const position = publicKey && (
-    <section className="panel">
+  const position = publicKey && (yesBal > 0 || noBal > 0) && (
+    <section className="mk-position">
       <h2 className="panel-title">Your position</h2>
-      {yesBal === 0 && noBal === 0 ? (
-        <p className="muted small" style={{ margin: 0 }}>
-          You hold no YES or NO tokens in this market
-          {resolved || meta.proposer.equals(publicKey) || meta.challenger.equals(publicKey)
-            ? "."
-            : ", so the on-chain conflict check won’t bar you from its jury."}
-        </p>
-      ) : (
-        <dl className="kv">
+      <dl className="kv">
           <dt className="side-yes">YES tokens</dt>
           <dd className="num">
             {fmtAmount(yesBal)}
@@ -150,65 +145,131 @@ export default function MarketPage() {
             {priced && !resolved && <span className="faint"> ≈ {fmtAmount(noBal * (1 - pm!.yesPrice))} mUSDC</span>}
           </dd>
         </dl>
-      )}
     </section>
   );
 
   return (
-    <div className="wrap">
+    <div className="wrap mk">
       <title>{meta.question}</title>
-      <nav className="crumbs" aria-label="Breadcrumb">
-        <Link href="/">Markets</Link> / Case {caseNo}
-      </nav>
-      <div className={`market-head${resolved ? " is-resolved" : ""}`}>
-        <div>
-          <div className="head-meta">
-            <StatusBadge meta={meta} />
-            <span className="small faint mono">Case {caseNo}</span>
-            <ShareBlink pmMarket={meta.pmMarket.toBase58()} />
+      <Link href="/markets" className="mk-back">
+        <span aria-hidden="true">←</span> All markets
+      </Link>
+
+      <header className="mk-head">
+        <p className="mk-status">
+          <StatusLine meta={meta} phase={phase} now={now} />
+        </p>
+        <h1>{meta.question}</h1>
+        <dl className="mk-stats">
+          {resolved ? (
+            <div>
+              <dt>Outcome</dt>
+              <dd className={`side-${meta.finalOutcome}`}>{sideLabel(meta.finalOutcome)}</dd>
+            </div>
+          ) : (
+            <div>
+              <dt>{phase === "trading" ? "Chance of Yes" : "Last price of Yes"}</dt>
+              <dd>{priced ? `${Math.round(pm!.yesPrice * 100)}%` : "—"}</dd>
+            </div>
+          )}
+          <div>
+            <dt>Bounty</dt>
+            <dd>
+              {fmtUsdc(bounty)} <small>mUSDC</small>
+            </dd>
           </div>
-          <h1>{meta.question}</h1>
-        </div>
-        {!resolved && (
-          <div className="big-price">
-            <span className={`num${priced && phase === "trading" ? "" : " dim"}`}>{priced ? fmtCents(pm!.yesPrice) : "—"}</span>
-            <div className="lbl">
-              {!priced ? "No liquidity yet" : phase === "trading" ? "chance of Yes, by price" : "last price, trading closed"}
+          <div>
+            <dt>{phase === "trading" ? "Trading closes" : "Trading closed"}</dt>
+            <dd>{fmtDate(meta.endTs)}</dd>
+          </div>
+        </dl>
+        {!resolved && priced && (
+          <div className="mk-odds">
+            <div className="odds-bar is-lg" style={{ "--p": `${(pm!.yesPrice * 100).toFixed(1)}%` } as CSSProperties}>
+              <i />
+            </div>
+            <div className="mk-odds-labels">
+              <span className="side-yes">Yes {Math.round(pm!.yesPrice * 100)}%</span>
+              <span className="side-no">No {100 - Math.round(pm!.yesPrice * 100)}%</span>
             </div>
           </div>
         )}
+      </header>
+
+      {/* The action is the page: trading while it is open, then whatever the resolution needs;
+          the rail beside it shows where the market stands. */}
+      <div className="mk-stage">
+        <section className={`mk-action${pm && phase === "trading" ? " is-trade" : ""}`} aria-label="What you can do">
+          {pm && phase === "trading" ? (
+            <TradePanel meta={meta} pm={pm} balances={balances} trading={!pm.resolved} />
+          ) : (
+            <ResolutionPanel meta={meta} pm={pm} balances={balances} vault={vault} fees={fees} />
+          )}
+          {position}
+        </section>
+        <aside className="mk-rail">
+          <h2 className="mk-rail-title">Where it stands</h2>
+          <p className="rail-now">
+            <StatusLine meta={meta} phase={phase} now={now} />
+          </p>
+          <Timeline meta={meta} pm={pm} bond={bond ? fmtUsdc(bond, 0) : null} layout="rail" />
+          <div className="mk-share">
+            <ShareBlink pmMarket={meta.pmMarket.toBase58()} />
+          </div>
+        </aside>
       </div>
 
-      {acting && <ResolutionPanel meta={meta} pm={pm} balances={balances} vault={vault} fees={fees} />}
-
-      <div className="market-grid">
-        <div>
-          {resolved && (
-            <section className="panel" aria-label="Ruling">
-              <h2 className="panel-title">How it was decided</h2>
-              <RulingRecord meta={meta} />
-            </section>
-          )}
-          {!resolved && (
-            <section className="panel" aria-label="Resolution timeline">
-              <h2 className="panel-title">Where this market stands</h2>
-              <Timeline meta={meta} pm={pm} />
-            </section>
-          )}
-          {rules}
-          {details}
-        </div>
-
-        <div>
-          {resolved && <ResolutionPanel meta={meta} pm={pm} balances={balances} vault={vault} fees={fees} />}
-          {pm && phase === "trading" && <TradePanel meta={meta} pm={pm} balances={balances} trading={!pm.resolved} />}
-          {phase === "trading" && <ResolutionPanel meta={meta} pm={pm} balances={balances} vault={vault} fees={fees} />}
-          {!resolved && <BountyPanel meta={meta} fees={fees} balances={balances} />}
-          {position}
-        </div>
+      <div className="mk-more">
+        {resolved && (
+          <section className="panel" aria-label="Ruling">
+            <h2 className="panel-title">How it was decided</h2>
+            <RulingRecord meta={meta} />
+          </section>
+        )}
+        {rules}
+        {!resolved && (
+          <details className="more">
+            <summary>
+              Bounty: {fmtUsdc(bounty)} mUSDC
+            </summary>
+            <BountyPanel meta={meta} fees={fees} balances={balances} compact />
+          </details>
+        )}
+        {details}
       </div>
     </div>
   );
+}
+
+/** One plain line under the title: where the market is and what happens next. */
+function StatusLine({ meta: m, phase, now }: { meta: MetaView; phase: Phase; now: number }) {
+  const left = (t: number) => fmtDuration(t - now);
+  switch (phase) {
+    case "trading":
+      return <>Trading · closes in {left(m.endTs)}</>;
+    case "awaiting":
+      return <>Trading closed · waiting for a juror to propose the answer</>;
+    case "challenge":
+      return (
+        <>
+          {whoIs(m.proposer)} says {sideLabel(m.proposedOutcome)} · {left(m.proposalTs + m.livenessSecs)} left to challenge
+        </>
+      );
+    case "voting":
+      return <>Challenged · the jury votes for {left(m.disputeEndTs)} more</>;
+    case "finalizable":
+      return <>Decided · anyone can settle it now</>;
+    case "extendable":
+      return <>No decision yet · anyone can extend the vote</>;
+    case "abortable":
+      return <>Stalled · anyone can end this dispute</>;
+    default:
+      return (
+        <>
+          Resolved {sideLabel(m.finalOutcome)} · {m.disputed ? "by jury vote" : "unchallenged"} · {fmtDate(m.resolvedTs)}
+        </>
+      );
+  }
 }
 
 function NotFound({ text, title = "Market not found" }: { text: string; title?: string }) {
@@ -216,7 +277,7 @@ function NotFound({ text, title = "Market not found" }: { text: string; title?: 
     <div className="wrap">
       <div className="empty" style={{ paddingTop: 64 }}>
         <strong>{title}</strong>
-        {text} <Link href="/">Back to markets</Link>
+        {text} <Link href="/markets">Back to markets</Link>
       </div>
     </div>
   );

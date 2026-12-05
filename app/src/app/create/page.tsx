@@ -1,19 +1,18 @@
 "use client";
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
+import { CreateBackdrop } from "@/components/create/CreateBackdrop";
 import BN from "bn.js";
 import { PublicKey } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
-import { DemoWalletAdapter } from "@/lib/demo/DemoWalletAdapter";
-import { rememberDemoMarket } from "@/components/DemoGuide";
 import { useTx } from "@/components/TxProvider";
 import { useBalances, useConfig } from "@/hooks/useVerdict";
 import { useNow } from "@/hooks/useClock";
 import { buildCreateMarket, randomMarketId } from "@/lib/verdict";
 import { buildDepositLiquidity } from "@/lib/pmamm";
 import { MAX_QUESTION_BYTES, MAX_RULES_BYTES, MIN_DURATION_SECS, MUSDC_MINT } from "@/lib/constants";
-import { fmtBondRule, fmtDate, fmtDuration, parseAmount, utf8Len } from "@/lib/format";
+import { fmtDate, fmtDuration, fmtUsdc, parseAmount, utf8Len } from "@/lib/format";
 
 const PRESETS = [
   { id: "demo", label: "6 min (demo)", secs: 6 * 60 },
@@ -26,7 +25,7 @@ type PresetId = (typeof PRESETS)[number]["id"];
 export default function CreatePage() {
   const router = useRouter();
   const { connection } = useConnection();
-  const { publicKey, wallet } = useWallet();
+  const { publicKey } = useWallet();
   const { setVisible } = useWalletModal();
   const { run, notify, busy } = useTx();
   const now = useNow();
@@ -98,140 +97,195 @@ export default function CreatePage() {
       );
     }
     setStep("idle");
-    if (wallet?.adapter instanceof DemoWalletAdapter) rememberDemoMarket(target);
     router.push(`/market/${target}`);
   }
 
+  const yesPct = Math.round(priceBps / 100);
+  const closes = durationSecs >= MIN_DURATION_SECS && now > 0 ? now + durationSecs : null;
+  const mins = (secs: number) => (secs % 60 ? fmtDuration(secs) : `${secs / 60} min`);
+
   return (
-    <div className="wrap" style={{ maxWidth: 760 }}>
+    <div className="wrap create-page">
       <title>Create a market</title>
-      <h1 className="page-title">Create a market</h1>
-      <p className="lede">
-        Verdict creates the market on the PREDICT pm-AMM and becomes its resolution authority. Nobody — including you —
-        can settle it except through a bonded proposal and, if challenged, a jury.
-      </p>
+      <header className="page-head create-head">
+        <CreateBackdrop />
+        <h1 className="page-title">Create a market</h1>
+        <p className="lede">Ask a question people can bet on. Once trading closes, jurors settle it. Not you.</p>
+      </header>
 
-      <form onSubmit={submit} className="panel">
-        <div className="field">
-          <label htmlFor="q">Question</label>
-          <input
-            id="q"
-            className="input"
-            placeholder="Will the city council adopt the new bike-lane plan by Dec 31?"
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            autoComplete="off"
-          />
-          <span className={`count ${qLen > MAX_QUESTION_BYTES ? "over" : ""}`}>
-            {qLen}/{MAX_QUESTION_BYTES}
-          </span>
-        </div>
-
-        <div className="field">
-          <label htmlFor="r">Resolution rules</label>
-          <textarea
-            id="r"
-            className="input"
-            placeholder="YES if the council publishes an adopted resolution approving the plan by Dec 31, 2026, 23:59 local time. Announcements, drafts and committee votes don't count. Otherwise NO."
-            value={rules}
-            onChange={(e) => setRules(e.target.value)}
-          />
-          <span className="hint">
-            Jurors read only this text. Name the source and the exact condition so the outcome is unambiguous.
-          </span>
-          <span className={`count ${rLen > MAX_RULES_BYTES ? "over" : ""}`}>
-            {rLen}/{MAX_RULES_BYTES}
-          </span>
-        </div>
-
-        <div className="field">
-          <span className="label">Trading closes after</span>
-          <div className="seg" role="group" aria-label="Duration">
-            {PRESETS.map((p) => (
-              <button type="button" key={p.id} aria-pressed={preset === p.id} onClick={() => setPreset(p.id)}>
-                {p.label}
-              </button>
-            ))}
-          </div>
-          {preset === "custom" && (
-            <div className="amount-row" style={{ marginTop: 8 }}>
+      <div className="create-grid">
+        <form onSubmit={submit} className="create-card wash">
+          <div className="cstep">
+            <span className="cstep-n">1</span>
+            <div className="field">
+              <label htmlFor="q">Your question</label>
               <input
-                className="input num"
-                inputMode="numeric"
-                value={customMinutes}
-                onChange={(e) => setCustomMinutes(e.target.value)}
-                aria-label="Duration in minutes"
+                id="q"
+                className="input input-xl"
+                placeholder="Will the city council adopt the bike-lane plan by Dec 31?"
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                autoComplete="off"
               />
-              <span className="muted">minutes</span>
+              <span className={`count ${qLen > MAX_QUESTION_BYTES ? "over" : ""}`}>
+                {qLen}/{MAX_QUESTION_BYTES}
+              </span>
             </div>
-          )}
-          {durationSecs >= MIN_DURATION_SECS && now > 0 && (
-            <span className="hint">
-              Closes {fmtDate(now + durationSecs)} ({fmtDuration(durationSecs)} from now)
-            </span>
-          )}
-        </div>
-
-        <div className="field">
-          <label htmlFor="p">
-            Starting YES price <span className="num">{(priceBps / 100).toFixed(0)}¢</span>
-          </label>
-          <input
-            id="p"
-            type="range"
-            min={100}
-            max={9900}
-            step={100}
-            value={priceBps}
-            onChange={(e) => setPriceBps(Number(e.target.value))}
-          />
-          <span className="hint">Your opening estimate of the probability of YES.</span>
-        </div>
-
-        <div className="field">
-          <label htmlFor="s">Seed liquidity (mUSDC)</label>
-          <div className="amount-row">
-            <input
-              id="s"
-              className="input num"
-              inputMode="decimal"
-              value={seed}
-              onChange={(e) => setSeed(e.target.value)}
-            />
-            {[50, 100, 250].map((v) => (
-              <button type="button" key={v} className="chip" onClick={() => setSeed(String(v))}>
-                {v}
-              </button>
-            ))}
           </div>
-          <span className="hint">
-            Traders need liquidity to buy and sell. Sent in a second transaction; set 0 to skip.
-            {musdcHuman !== null && ` You have ${musdcHuman.toLocaleString("en-US")} mUSDC.`}
-          </span>
-        </div>
 
-        {config && (
-          <div className="callout" style={{ marginBottom: 18 }}>
-            Resolution terms locked in at creation: a bond of <strong>{fmtBondRule(config)}</strong> to propose or
-            challenge (only registered jurors can), <strong>{fmtDuration(config.livenessSecs)}</strong> challenge window,{" "}
-            <strong>{fmtDuration(config.voteSecs)}</strong> jury vote needing <strong>{config.minVotes} votes</strong>{" "}
-            (extended up to {config.maxExtensions} time{config.maxExtensions === 1 ? "" : "s"} if undecided). The 1%
-            pm-AMM creator fee on every trade goes to this market’s resolution bounty. Creating costs about{" "}
-            {((config.marketFundingLamports + 10_000_000) / 1e9).toFixed(3)} devnet SOL in rent.
+          <div className="cstep">
+            <span className="cstep-n">2</span>
+            <div className="field">
+              <label htmlFor="r">How do we know the answer?</label>
+              <textarea
+                id="r"
+                className="input"
+                placeholder="YES if the council publishes an adopted resolution approving the plan by Dec 31, 2026. Drafts and committee votes don't count. Otherwise NO."
+                value={rules}
+                onChange={(e) => setRules(e.target.value)}
+              />
+              <span className="hint">Jurors read only this. Name the source and the exact condition.</span>
+              <span className={`count ${rLen > MAX_RULES_BYTES ? "over" : ""}`}>
+                {rLen}/{MAX_RULES_BYTES}
+              </span>
+            </div>
           </div>
-        )}
 
-        <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={!!busy || step !== "idle"}>
-          {step === "creating"
-            ? "Creating market…"
-            : step === "seeding"
-              ? "Seeding liquidity…"
-              : publicKey
-                ? "Create market"
-                : "Connect a wallet to create"}
-        </button>
-        {problems.length > 0 && qLen > 0 && <p className="small muted" style={{ marginTop: 10 }}>{problems[0]}</p>}
-      </form>
+          <div className="cstep">
+            <span className="cstep-n">3</span>
+            <div className="field">
+              <span className="label">Trading closes in</span>
+              <div className="seg seg-lg" role="group" aria-label="Duration">
+                {PRESETS.map((p) => (
+                  <button type="button" key={p.id} aria-pressed={preset === p.id} onClick={() => setPreset(p.id)}>
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+              {preset === "custom" && (
+                <div className="amount-row" style={{ marginTop: 10 }}>
+                  <input
+                    className="input"
+                    inputMode="numeric"
+                    value={customMinutes}
+                    onChange={(e) => setCustomMinutes(e.target.value)}
+                    aria-label="Duration in minutes"
+                  />
+                  <span className="muted">minutes</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="cstep">
+            <span className="cstep-n">4</span>
+            <div className="field">
+              <label htmlFor="p">Starting chance of Yes</label>
+              <div className="odds-pick">
+                <b>{yesPct}%</b>
+                <input
+                  id="p"
+                  type="range"
+                  min={100}
+                  max={9900}
+                  step={100}
+                  value={priceBps}
+                  onChange={(e) => setPriceBps(Number(e.target.value))}
+                  style={{ "--p": `${yesPct}%` } as CSSProperties}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="cstep">
+            <span className="cstep-n">5</span>
+            <div className="field">
+              <label htmlFor="s">Starting liquidity</label>
+              <div className="amount-row">
+                <input id="s" className="input" inputMode="decimal" value={seed} onChange={(e) => setSeed(e.target.value)} />
+                {[50, 100, 250].map((v) => (
+                  <button
+                    type="button"
+                    key={v}
+                    className="chip"
+                    aria-pressed={seed === String(v)}
+                    onClick={() => setSeed(String(v))}
+                  >
+                    {v}
+                  </button>
+                ))}
+              </div>
+              <span className="hint">
+                mUSDC, so people can trade right away.
+                {musdcHuman !== null && ` You have ${musdcHuman.toLocaleString("en-US")}.`}
+              </span>
+            </div>
+          </div>
+
+          <button type="submit" className="btn btn-primary btn-lg btn-block create-submit" disabled={!!busy || step !== "idle"}>
+            {step === "creating"
+              ? "Creating market…"
+              : step === "seeding"
+                ? "Adding liquidity…"
+                : publicKey
+                  ? "Create market"
+                  : "Connect a wallet to create"}
+          </button>
+          {problems.length > 0 && qLen > 0 && <p className="create-problem">{problems[0]}</p>}
+        </form>
+
+        <aside className="create-side">
+          <p className="create-side-k">Preview</p>
+          <div className="mcard is-preview is-featured wash">
+            <div className="mcard-top">
+              <span>Trading</span>
+              {closes && <span>{fmtDuration(durationSecs)} left</span>}
+            </div>
+            <h3 className="mcard-q">{question.trim() || "Your question appears here"}</h3>
+            <div className="mcard-odds">
+              <b>{yesPct}%</b>
+              <span>chance of Yes</span>
+            </div>
+            <div className="odds-bar" style={{ "--p": `${yesPct}%` } as CSSProperties}>
+              <i />
+            </div>
+            <div className="mcard-prices">
+              <span className="is-yes">Yes {yesPct}¢</span>
+              <span className="is-no">No {100 - yesPct}¢</span>
+            </div>
+          </div>
+
+          {config && (
+            <dl className="create-terms">
+              <div>
+                <dt>Closes</dt>
+                <dd>{closes ? fmtDate(closes) : "—"}</dd>
+              </div>
+              <div>
+                <dt>Bond to propose or challenge</dt>
+                <dd>
+                  {fmtUsdc(config.minBond, 0)}–{fmtUsdc(config.maxBond, 0)} mUSDC
+                </dd>
+              </div>
+              <div>
+                <dt>Challenge window</dt>
+                <dd>{mins(config.livenessSecs)}</dd>
+              </div>
+              <div>
+                <dt>Jury vote</dt>
+                <dd>
+                  {mins(config.voteSecs)}, {config.minVotes} votes
+                </dd>
+              </div>
+              <div>
+                <dt>Cost to create</dt>
+                <dd>~{((config.marketFundingLamports + 10_000_000) / 1e9).toFixed(3)} devnet SOL</dd>
+              </div>
+            </dl>
+          )}
+          <p className="create-note">1% of every trade funds the bounty paid to whoever settles it correctly.</p>
+        </aside>
+      </div>
     </div>
   );
 }

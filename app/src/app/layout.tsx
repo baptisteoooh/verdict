@@ -1,14 +1,14 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
-import { Host_Grotesk, JetBrains_Mono } from "next/font/google";
+import { Geist, Newsreader } from "next/font/google";
 import "@solana/wallet-adapter-react-ui/styles.css";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
 import { Header } from "@/components/Header";
 import { VERDICT_PROGRAM_ID, explorerAccount } from "@/lib/constants";
 
-const sans = Host_Grotesk({ subsets: ["latin"], variable: "--font-sans-src", display: "swap" });
-const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono-src", display: "swap" });
+const sans = Geist({ subsets: ["latin"], variable: "--font-sans-src", display: "swap" });
+const serif = Newsreader({ subsets: ["latin"], style: "italic", weight: "400", variable: "--font-serif-src", display: "swap" });
 
 export const metadata: Metadata = {
   title: { default: "Verdict · prediction markets that settle honestly", template: "%s · Verdict" },
@@ -17,13 +17,13 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0b0c0e",
-  colorScheme: "dark",
+  themeColor: "#f1ede2",
+  colorScheme: "light",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${sans.variable} ${mono.variable}`}>
+    <html lang="en" className={`${sans.variable} ${serif.variable}`}>
       <body>
         <a href="#main" className="skip-link">
           Skip to content

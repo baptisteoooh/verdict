@@ -7,9 +7,16 @@ import {
   type WalletName,
 } from "@solana/wallet-adapter-base";
 import type { Keypair, PublicKey } from "@solana/web3.js";
-import { activePersonaId, personaById, personaKeypair, setActivePersonaId, type Persona } from "./personas";
+import {
+  activePersonaId,
+  personaById,
+  personaKeypair,
+  setActivePersonaId,
+  type Persona,
+} from "./personas";
 
-export const DEMO_WALLET_NAME = "Demo wallets (devnet)" as WalletName<"Demo wallets (devnet)">;
+export const DEMO_WALLET_NAME =
+  "Demo wallets (devnet)" as WalletName<"Demo wallets (devnet)">;
 
 const ICON =
   "data:image/svg+xml," +
@@ -77,9 +84,11 @@ export class DemoWalletAdapter extends BaseSignerWalletAdapter {
     this.emit("connect", this._keypair.publicKey);
   }
 
-  async signTransaction<T extends TransactionOrVersionedTransaction<this["supportedTransactionVersions"]>>(
-    transaction: T,
-  ): Promise<T> {
+  async signTransaction<
+    T extends TransactionOrVersionedTransaction<
+      this["supportedTransactionVersions"]
+    >,
+  >(transaction: T): Promise<T> {
     const kp = this._keypair;
     if (!kp) throw new WalletNotConnectedError();
     if (isVersionedTransaction(transaction)) {

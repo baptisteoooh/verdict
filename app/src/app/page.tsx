@@ -1,46 +1,161 @@
-import { MarketsDocket } from "@/components/MarketsDocket";
+import type { CSSProperties } from "react";
+import Link from "next/link";
 import { HeroActions } from "@/components/home/HeroActions";
-import { ShowcaseCase } from "@/components/home/ShowcaseCase";
+import { HeroRibbons } from "@/components/home/HeroRibbons";
+import { CountUp } from "@/components/home/CountUp";
+
+const SHOWCASE = "/market/GW2QnCHLgYahZ4Y1zF867SgfrpocLDDBH7WWfhur2a7e";
 
 export default function Home() {
   return (
-    <div className="wrap">
-      <section className="hero">
-        <div>
-          <h1 className="display">
-            Prediction markets
-            <br />
-            that settle <em>honestly.</em>
+    <div className="home">
+      <section className="home-hero">
+        <HeroRibbons className="home-ribbons" />
+        <div className="wrap home-hero-copy">
+          <h1 className="home-title">
+            Prediction markets that settle <em>honestly.</em>
           </h1>
-          <p className="hero-sub">
-            On pm-AMM, whoever runs a market decides its outcome alone. With Verdict, the outcome is a bonded claim that any
-            verified juror can challenge, and disputes go to a jury of World ID–verified humans.
-          </p>
           <HeroActions />
         </div>
-        <ShowcaseCase />
       </section>
 
-      <ol className="steps" aria-label="How a market is settled">
-        <li>
-          <strong>Trade YES or NO</strong>
-          <span>Trading runs on the PREDICT pm-AMM until the market closes.</span>
-        </li>
-        <li>
-          <strong>Propose with a bond</strong>
-          <span>A verified juror claims what happened. Unchallenged, it settles and they earn the bounty.</span>
-        </li>
-        <li>
-          <strong>Challenge with the same bond</strong>
-          <span>Anyone verified who thinks the claim is wrong sends it to the jury.</span>
-        </li>
-        <li>
-          <strong>A human jury decides</strong>
-          <span>One person, one seat. Holding YES or NO in your juror wallet bars you from voting. The wrong side loses its bond.</span>
-        </li>
-      </ol>
+      <div className="home-dots" aria-hidden="true" />
+      <section className="home-band">
+        <div className="wrap">
+          <p className="home-statement reveal">
+            On pm-AMM, whoever runs a market decides its outcome alone. Verdict turns that outcome into a claim anyone can
+            challenge.
+          </p>
+        </div>
+      </section>
 
-      <MarketsDocket />
+      <section className="home-section">
+        <div className="wrap home-split">
+          <h2 className="home-h reveal">How a market settles</h2>
+          <ol className="home-steps">
+            <li className="reveal">
+              <span className="home-n">01</span>
+              <strong>Trade</strong>
+              <p>
+                Anyone buys YES or NO until trading closes. <b>1%</b> of every trade funds the bounty.
+              </p>
+            </li>
+            <li className="reveal">
+              <span className="home-n">02</span>
+              <strong>Propose</strong>
+              <p>
+                A registered juror proposes the outcome and posts a <b>bond</b>.
+              </p>
+            </li>
+            <li className="reveal">
+              <span className="home-n">03</span>
+              <strong>Challenge</strong>
+              <p>
+                Another juror can challenge with the <b>same bond</b>. If nobody does, the proposal stands.
+              </p>
+            </li>
+            <li className="reveal">
+              <span className="home-n">04</span>
+              <strong>Ruling</strong>
+              <p>
+                The jury votes. The side it backs gets its bond back, <b>half of the other one</b> and the bounty.
+              </p>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section className="home-section home-tint">
+        <div className="wrap">
+          <h2 className="home-h reveal">Small numbers, hard rules.</h2>
+          <dl className="home-figs">
+            <div className="reveal">
+              <dt>1%</dt>
+              <dd>of every trade goes to the market’s bounty.</dd>
+            </div>
+            <div className="reveal">
+              <dt>
+                <CountUp to={1000} /> <small>mUSDC</small>
+              </dt>
+              <dd>Maximum bond on devnet: 1% of the pool, never under 10.</dd>
+            </div>
+            <div className="reveal">
+              <dt>
+                1 <small>seat</small>
+              </dt>
+              <dd>per verified human. World ID blocks a second wallet.</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section className="home-section">
+        <div className="wrap home-split">
+          <div className="reveal">
+            <h2 className="home-h">Being wrong costs a bond.</h2>
+            <p className="home-lede">
+              A real dispute on devnet: <Link href={SHOWCASE}>“Did the Solana Perps &amp; Prediction hackathon open on Dec 1?”</Link>{" "}
+              Proposed No, challenged, overturned by the jury 2–0.
+            </p>
+          </div>
+          <ul className="home-ledger">
+            <li className="reveal is-gain">
+              <span className="home-amt">
+                +<CountUp to={20} /> <small>mUSDC</small>
+              </span>
+              <p>The challenger: bond back, half the wrong bond and the bounty.</p>
+              <span className="home-bar" style={{ "--w": "100%" } as CSSProperties}>
+                <i />
+              </span>
+            </li>
+            <li className="reveal is-gain">
+              <span className="home-amt">
+                +<CountUp to={2.5} decimals={2} /> <small>mUSDC each</small>
+              </span>
+              <p>The two jurors in the majority share the other half.</p>
+              <span className="home-bar" style={{ "--w": "12.5%" } as CSSProperties}>
+                <i />
+              </span>
+            </li>
+            <li className="reveal is-loss">
+              <span className="home-amt">
+                −<CountUp to={10} /> <small>mUSDC</small>
+              </span>
+              <p>The proposer was wrong and lost the bond.</p>
+              <span className="home-bar" style={{ "--w": "50%" } as CSSProperties}>
+                <i />
+              </span>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section className="home-section home-rule">
+        <div className="wrap">
+          <h2 className="home-h reveal">Who sits on the jury</h2>
+          <ul className="home-facts">
+            <li className="reveal">
+              <strong>One human, one seat.</strong>
+              <p>Registering takes a World ID proof.</p>
+            </li>
+            <li className="reveal">
+              <strong>No judging your own case.</strong>
+              <p>A juror holding YES or NO in the market can’t vote on it.</p>
+            </li>
+            <li className="reveal">
+              <strong>No late sign-ups.</strong>
+              <p>Only jurors registered before trading closed can vote.</p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section className="home-section home-end">
+        <div className="wrap">
+          <p className="home-statement reveal">Try it with six demo wallets. Nothing to install.</p>
+          <HeroActions />
+        </div>
+      </section>
     </div>
   );
 }

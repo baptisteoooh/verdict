@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { useCallback, useState } from "react";
 import BN from "bn.js";
 import { PublicKey } from "@solana/web3.js";
@@ -36,7 +37,7 @@ import { fmtAmount, fmtBondRule, fmtDate, fmtDuration, fmtUsdc, fmtUsdcExact } f
 import { whoIs } from "@/lib/demo/personas";
 import { DemoWalletAdapter } from "@/lib/demo/DemoWalletAdapter";
 import { MUSDC_MINT } from "@/lib/constants";
-import { Countdown, SideTag, StatusBadge } from "@/components/ui";
+import { Countdown, SideTag } from "@/components/ui";
 
 function Tally({ meta }: { meta: MetaView }) {
   const lead = majoritySide(meta);
@@ -101,6 +102,7 @@ export function ResolutionPanel({
 }) {
   const { connection } = useConnection();
   const { publicKey, wallet } = useWallet();
+  const { setVisible } = useWalletModal();
   const demo = wallet?.adapter instanceof DemoWalletAdapter;
   const { run, busy } = useTx();
   const now = useNow();
@@ -393,7 +395,7 @@ export function ResolutionPanel({
     body = (
       <>
         {pm && !pm.resolved && <p className="small muted">Waiting for the pm-AMM market to reflect the ruling…</p>}
-        {!publicKey && <p className="small muted" style={{ margin: 0 }}>Connect a wallet to claim winnings or a juror reward.</p>}
+        {!publicKey && <p className="small muted" style={{ margin: 0 }}>Connect the wallet you traded or voted with to claim winnings or a juror reward.</p>}
         {publicKey && winTokens === 0 && !winningsSig && loseTokens === 0 && !canClaimJuror && !myVote && (
           <p className="small muted" style={{ margin: 0 }}>Nothing to claim from this wallet.</p>
         )}
@@ -421,19 +423,24 @@ export function ResolutionPanel({
     );
   }
 
-  const title =
-    phase === "resolved" ? "Your payout" : phase === "trading" ? "After trading closes" : phase === "voting" ? "Jury vote" : "Next step";
+  const title = {
+    trading: "After trading closes",
+    awaiting: "Propose the answer",
+    challenge: "Challenge",
+    voting: "Jury vote",
+    finalizable: "Settle the market",
+    extendable: "Extend the vote",
+    abortable: "End the dispute",
+    resolved: "Your payout",
+  }[phase];
   return (
-    <section className={phase === "resolved" || phase === "trading" ? "panel" : "next-step"} aria-label={title}>
-      <h2 className="panel-title">
-        {title}
-        {phase !== "resolved" && phase !== "trading" && <StatusBadge meta={meta} />}
-      </h2>
+    <section className="panel" aria-label={title}>
+      <h2 className="panel-title">{title}</h2>
       {body}
-      {needWallet && phase !== "trading" && phase !== "resolved" && (
-        <p className="small faint" style={{ marginBottom: 0 }}>
-          Connect a wallet to take part.
-        </p>
+      {needWallet && phase !== "trading" && (
+        <button type="button" className="btn btn-quiet btn-block" style={{ marginTop: 14 }} onClick={() => setVisible(true)}>
+          Connect a wallet
+        </button>
       )}
     </section>
   );

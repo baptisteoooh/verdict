@@ -50,6 +50,10 @@ export function TradePanel({
   const price = side === "yes" ? pm.yesPrice : 1 - pm.yesPrice;
   const canTrade = trading && pm.hasLiquidity;
   const tooMuch = balances !== undefined && amt > max + 1e-9;
+  const SIDE = side.toUpperCase();
+  const OTHER = side === "yes" ? "NO" : "YES";
+  // Each share pays 1 mUSDC if its side wins, so the payout equals the shares received.
+  const payout = q ? q.output / 1e6 : 0;
 
   async function submit() {
     if (!publicKey || !q) return;
@@ -90,8 +94,9 @@ export function TradePanel({
           This market has no liquidity yet. Seed it below so traders can buy and sell.
         </p>
       ) : (
-        <>
-          <div className="tabs" role="group" aria-label="Buy or sell">
+        <div className="trade-grid">
+          <div className="trade-pick">
+          <div className="tabs trade-tabs" role="group" aria-label="Buy or sell" data-mode={mode}>
             <button aria-pressed={mode === "buy"} onClick={() => setMode("buy")}>
               Buy
             </button>
@@ -102,11 +107,15 @@ export function TradePanel({
           <div className="side-pick" role="group" aria-label="Outcome">
             <button className="yes" aria-pressed={side === "yes"} onClick={() => setSide("yes")}>
               Yes <span className="num">{fmtCents(pm.yesPrice)}</span>
+              <small className="per">a share</small>
             </button>
             <button className="no" aria-pressed={side === "no"} onClick={() => setSide("no")}>
               No <span className="num">{fmtCents(1 - pm.yesPrice)}</span>
+              <small className="per">a share</small>
             </button>
           </div>
+          </div>
+          <div className="trade-form" key={mode}>
           <div className="field" style={{ marginBottom: 8 }}>
             <label htmlFor="amt">{mode === "buy" ? "Spend (mUSDC)" : `Sell (${side.toUpperCase()} tokens)`}</label>
             <div className="amount-row">
@@ -127,39 +136,57 @@ export function TradePanel({
             </span>
           </div>
 
-          <dl className="kv summary">
-            <dt>{mode === "buy" ? "You get about" : "You receive about"}</dt>
-            <dd className="num">
-              {q ? `${fmtAmount(q.output / 1e6)} ${mode === "buy" ? side.toUpperCase() : "mUSDC"}` : "—"}
-            </dd>
-            <dt>Average price</dt>
-            <dd className="num">{q ? fmtCents(q.avgPrice) : fmtCents(price)}</dd>
-            <dt>YES price after</dt>
-            <dd className="num">{q ? fmtCents(q.priceAfter) : "—"}</dd>
-            {mode === "buy" && q && (
-              <>
-                <dt>Pays if {side.toUpperCase()} wins</dt>
-                <dd className="num">{fmtAmount(q.output / 1e6)} mUSDC</dd>
-              </>
+          {mode === "buy" ? (
+            <div className="trade-outcome" aria-live="polite">
+              <div className={`to-row is-${side}`}>
+                <span>If {SIDE} wins</span>
+                <b className="num">
+                  {q ? `+${fmtAmount(payout - amt)}` : "—"} <small>mUSDC</small>
+                </b>
+                <small>{q ? `You get ${fmtAmount(payout)} mUSDC back` : "Enter an amount"}</small>
+              </div>
+              <div className="to-row is-lose">
+                <span>If {OTHER} wins</span>
+                <b className="num">
+                  {q ? `−${fmtAmount(amt)}` : "—"} <small>mUSDC</small>
+                </b>
+                <small>You lose what you paid</small>
+              </div>
+            </div>
+          ) : (
+            <dl className="kv summary">
+              <dt>You receive about</dt>
+              <dd className="num">{q ? `${fmtAmount(q.output / 1e6)} mUSDC` : "—"}</dd>
+              <dt>Price per share</dt>
+              <dd className="num">{q ? fmtCents(q.avgPrice) : fmtCents(price)}</dd>
+            </dl>
+          )}
+          <p className="trade-explain">
+            {mode === "buy" ? (
+              q ? (
+                <>
+                  You buy {fmtAmount(payout)} {SIDE} shares at about {fmtCents(q.avgPrice)} each. Each share pays 1 mUSDC if{" "}
+                  {SIDE} wins, nothing if {OTHER} wins.
+                </>
+              ) : (
+                <>
+                  A {SIDE} share costs {fmtCents(price)} and pays 1 mUSDC if {SIDE} wins, nothing otherwise.
+                </>
+              )
+            ) : (
+              <>Selling now locks in the current price; you no longer win or lose on this outcome.</>
             )}
-            <dt>Slippage limit</dt>
-            <dd>
-              <span className="seg" style={{ justifyContent: "flex-end", display: "inline-flex", gap: 4 }}>
-                {SLIPPAGES.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    className="chip"
-                    aria-pressed={slippage === s}
-                    
-                    onClick={() => setSlippage(s)}
-                  >
-                    {s * 100}%
-                  </button>
-                ))}
-              </span>
-            </dd>
-          </dl>
+          </p>
+          <details className="trade-more">
+            <summary>Max slippage {slippage * 100}%</summary>
+            <span className="seg" role="group" aria-label="Max slippage">
+              {SLIPPAGES.map((s) => (
+                <button key={s} type="button" className="chip" aria-pressed={slippage === s} onClick={() => setSlippage(s)}>
+                  {s * 100}%
+                </button>
+              ))}
+            </span>
+          </details>
           <button
             className={`btn btn-lg btn-block ${side === "yes" ? "btn-yes" : "btn-no"}`}
             disabled={!publicKey || !q || tooMuch || !!busy || !canTrade}
@@ -173,17 +200,16 @@ export function TradePanel({
                   : `Not enough ${side.toUpperCase()}`
                 : `${mode === "buy" ? "Buy" : "Sell"} ${side.toUpperCase()}`}
           </button>
-          <p className="small faint" style={{ margin: "10px 0 0" }}>
-            Includes the pm-AMM’s 2% fee; 1% of each trade goes to this market’s resolution bounty. Each winning token
-            redeems for 1 mUSDC after resolution. Holding YES or NO in this wallet bars it from this market’s jury.
+          <p className="trade-note">
+            Prices include a 2% fee; half of it funds the bounty. Holding Yes or No keeps this wallet off this market’s
+            jury.
           </p>
-        </>
+          </div>
+        </div>
       )}
 
-      <details style={{ marginTop: 18 }} open={!pm.hasLiquidity}>
-        <summary className="small muted" style={{ cursor: "pointer" }}>
-          Provide liquidity
-        </summary>
+      <details className="trade-more" open={!pm.hasLiquidity}>
+        <summary>Provide liquidity</summary>
         <div className="amount-row" style={{ marginTop: 10 }}>
           <input
             className="input num"

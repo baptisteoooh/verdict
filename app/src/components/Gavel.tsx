@@ -1,9 +1,8 @@
-/** Brand mark: a seal split down the middle, one half decided. */
+/** Brand mark: a V whose right arm rises higher, half letter, half check mark. */
 export function Gavel({ size = 22 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden className="mark">
-      <circle cx="12" cy="12" r="9.25" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M12 2.75a9.25 9.25 0 0 0 0 18.5Z" fill="currentColor" />
+      <path d="M3 7h5.2l3.8 8.2 5-12.7h5.2l-7.6 18H9.6Z" fill="currentColor" />
     </svg>
   );
 }

@@ -20,6 +20,8 @@ import { authorityPda } from "@/lib/pda";
 export interface MarketRowData {
   meta: MetaView;
   pm: PmMarketView | null;
+  /** mUSDC held by the market's pm-AMM vault, in whole mUSDC: how much money is in play. */
+  pool: number;
 }
 
 export function useConfig() {
@@ -36,7 +38,20 @@ export function useMarkets(intervalMs = 15_000) {
         connection,
         metas.map((m) => m.pmMarket),
       );
-      return metas.map((meta) => ({ meta, pm: pms.get(meta.pmMarket.toBase58()) ?? null }));
+      const pools = new Map<string, number>();
+      for (let i = 0; i < metas.length; i += 100) {
+        const chunk = metas.slice(i, i + 100);
+        const infos = await connection.getMultipleAccountsInfo(chunk.map((m) => m.pmVault));
+        infos.forEach((info, j) => {
+          if (info && info.data.length >= AccountLayout.span)
+            pools.set(chunk[j].pmVault.toBase58(), Number(AccountLayout.decode(info.data).amount) / 1e6);
+        });
+      }
+      return metas.map((meta) => ({
+        meta,
+        pm: pms.get(meta.pmMarket.toBase58()) ?? null,
+        pool: pools.get(meta.pmVault.toBase58()) ?? 0,
+      }));
     },
     [connection],
     intervalMs,

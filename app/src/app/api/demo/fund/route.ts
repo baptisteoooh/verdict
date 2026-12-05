@@ -1,4 +1,9 @@
-import { LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
+import {
+  LAMPORTS_PER_SOL,
+  PublicKey,
+  SystemProgram,
+  Transaction,
+} from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { funderKeypair, redact, serverConnection } from "@/lib/server/env";
 import { clientIp, guardPost, readJson } from "@/lib/server/guard";
@@ -17,8 +22,14 @@ const FAUCET_URL = "https://pm-amm-devnet.vercel.app/api/faucet";
  * creator persona gets a larger grant; every other persona only pays small PDA rents and fees.
  */
 const TIERS = {
-  creator: { grant: 0.08 * LAMPORTS_PER_SOL, threshold: 0.06 * LAMPORTS_PER_SOL },
-  default: { grant: 0.01 * LAMPORTS_PER_SOL, threshold: 0.008 * LAMPORTS_PER_SOL },
+  creator: {
+    grant: 0.08 * LAMPORTS_PER_SOL,
+    threshold: 0.06 * LAMPORTS_PER_SOL,
+  },
+  default: {
+    grant: 0.01 * LAMPORTS_PER_SOL,
+    threshold: 0.008 * LAMPORTS_PER_SOL,
+  },
 } as const;
 /** Only wallets below this get a faucet request (the faucet gives 1,000). */
 const MUSDC_THRESHOLD = BigInt(100_000_000); // 100 mUSDC (6 dp)
@@ -27,14 +38,35 @@ const FUNDER_RESERVE = 0.1 * LAMPORTS_PER_SOL;
 
 // Shared across instances when Upstash/Vercel KV is configured, per instance otherwise.
 const PER_IP: Limit = { name: "fund-ip", max: 40, windowMs: 10 * 60_000 };
-const PER_WALLET_COOLDOWN: Limit = { name: "fund-wallet-cd", max: 1, windowMs: 45_000 };
-const GLOBAL_SOL_HOUR: Limit = { name: "fund-sol-hour", max: 100, windowMs: 60 * 60_000 }; // ≤ 1 SOL / hour of 0.01 grants
-const GLOBAL_SOL_DAY: Limit = { name: "fund-sol-day", max: 300, windowMs: 24 * 60 * 60_000 }; // ≤ 3 SOL / day of 0.01 grants
-const GLOBAL_CREATOR_HOUR: Limit = { name: "fund-creator-hour", max: 10, windowMs: 60 * 60_000 }; // ≤ 0.8 SOL / hour
+const PER_WALLET_COOLDOWN: Limit = {
+  name: "fund-wallet-cd",
+  max: 1,
+  windowMs: 45_000,
+};
+const GLOBAL_SOL_HOUR: Limit = {
+  name: "fund-sol-hour",
+  max: 100,
+  windowMs: 60 * 60_000,
+}; // ≤ 1 SOL / hour of 0.01 grants
+const GLOBAL_SOL_DAY: Limit = {
+  name: "fund-sol-day",
+  max: 300,
+  windowMs: 24 * 60 * 60_000,
+}; // ≤ 3 SOL / day of 0.01 grants
+const GLOBAL_CREATOR_HOUR: Limit = {
+  name: "fund-creator-hour",
+  max: 10,
+  windowMs: 60 * 60_000,
+}; // ≤ 0.8 SOL / hour
 /** Lifetime SOL grants per wallet (30-day window ≈ the life of a demo persona). */
-const WALLET_SOL_LIFETIME: Limit = { name: "fund-sol-wallet", max: 4, windowMs: 30 * 24 * 60 * 60_000 };
+const WALLET_SOL_LIFETIME: Limit = {
+  name: "fund-sol-wallet",
+  max: 4,
+  windowMs: 30 * 24 * 60 * 60_000,
+};
 
-const fail = (error: string, status = 400) => Response.json({ error }, { status });
+const fail = (error: string, status = 400) =>
+  Response.json({ error }, { status });
 
 interface FundResponse {
   sol: { sent: boolean; signature?: string; note?: string };
@@ -51,28 +83,38 @@ export async function POST(req: Request) {
   if (blocked) return blocked;
 
   const funder = funderKeypair();
-  if (!funder) return fail("Demo funding is not configured on this server.", 503);
+  if (!funder)
+    return fail("Demo funding is not configured on this server.", 503);
 
   const body = await readJson<{ wallet?: unknown; tier?: unknown }>(req);
   const tierName = body?.tier === "creator" ? "creator" : "default";
   const { grant: SOL_GRANT, threshold: SOL_THRESHOLD } = TIERS[tierName];
   let wallet: PublicKey;
   try {
-    if (typeof body?.wallet !== "string" || body.wallet.length > 64) throw new Error("bad wallet");
+    if (typeof body?.wallet !== "string" || body.wallet.length > 64)
+      throw new Error("bad wallet");
     wallet = new PublicKey(body.wallet);
   } catch {
     return fail("Send a valid wallet address.");
   }
   // Demo wallets are plain keypairs: refuse PDAs and the funder itself.
-  if (!PublicKey.isOnCurve(wallet.toBytes()) || wallet.equals(funder.publicKey)) {
+  if (
+    !PublicKey.isOnCurve(wallet.toBytes()) ||
+    wallet.equals(funder.publicKey)
+  ) {
     return fail("This address can't be funded.");
   }
   const key = wallet.toBase58();
 
   const ipTicket = await take(PER_IP, clientIp(req));
-  if (!ipTicket.ok) return fail("Too many funding requests from your network. Try again in a few minutes.", 429);
+  if (!ipTicket.ok)
+    return fail(
+      "Too many funding requests from your network. Try again in a few minutes.",
+      429,
+    );
   const cooldown = await take(PER_WALLET_COOLDOWN, key);
-  if (!cooldown.ok) return fail("This wallet was just funded. Give devnet a few seconds.", 429);
+  if (!cooldown.ok)
+    return fail("This wallet was just funded. Give devnet a few seconds.", 429);
 
   const connection = serverConnection();
   const ata = getAssociatedTokenAddressSync(MUSDC_MINT, wallet);
@@ -91,7 +133,10 @@ export async function POST(req: Request) {
     return fail("Devnet RPC is unreachable right now.", 502);
   }
 
-  const out: FundResponse = { sol: { sent: false }, musdc: { requested: false } };
+  const out: FundResponse = {
+    sol: { sent: false },
+    musdc: { requested: false },
+  };
 
   // ---- SOL
   if (lamports >= SOL_THRESHOLD) {
@@ -102,7 +147,9 @@ export async function POST(req: Request) {
       [GLOBAL_SOL_HOUR, "all"],
       [GLOBAL_SOL_DAY, "all"],
       [WALLET_SOL_LIFETIME, key],
-      ...(tierName === "creator" ? ([[GLOBAL_CREATOR_HOUR, "all"]] as [Limit, string][]) : []),
+      ...(tierName === "creator"
+        ? ([[GLOBAL_CREATOR_HOUR, "all"]] as [Limit, string][])
+        : []),
     ]);
     if (!slot.ok) {
       out.sol.note =
@@ -112,19 +159,39 @@ export async function POST(req: Request) {
     } else {
       let sent = false;
       try {
-        const funderBal = await connection.getBalance(funder.publicKey, "confirmed");
+        const funderBal = await connection.getBalance(
+          funder.publicKey,
+          "confirmed",
+        );
         if (funderBal < SOL_GRANT + FUNDER_RESERVE) {
           out.sol.note = "The demo faucet is empty. Use faucet.solana.com.";
         } else {
-          const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
-          const tx = new Transaction({ feePayer: funder.publicKey, blockhash, lastValidBlockHeight }).add(
-            SystemProgram.transfer({ fromPubkey: funder.publicKey, toPubkey: wallet, lamports: SOL_GRANT }),
+          const { blockhash, lastValidBlockHeight } =
+            await connection.getLatestBlockhash("confirmed");
+          const tx = new Transaction({
+            feePayer: funder.publicKey,
+            blockhash,
+            lastValidBlockHeight,
+          }).add(
+            SystemProgram.transfer({
+              fromPubkey: funder.publicKey,
+              toPubkey: wallet,
+              lamports: SOL_GRANT,
+            }),
           );
           tx.sign(funder);
-          const signature = await connection.sendRawTransaction(tx.serialize(), { preflightCommitment: "confirmed" });
+          const signature = await connection.sendRawTransaction(
+            tx.serialize(),
+            { preflightCommitment: "confirmed" },
+          );
           // From here the SOL may land even if confirmation times out: keep the reservation.
           sent = true;
-          await confirmByPolling(connection, signature, lastValidBlockHeight, 45_000);
+          await confirmByPolling(
+            connection,
+            signature,
+            lastValidBlockHeight,
+            45_000,
+          );
           out.sol = { sent: true, signature };
         }
       } catch (e) {

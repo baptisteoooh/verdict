@@ -1,5 +1,4 @@
 "use client";
-import type { CSSProperties } from "react";
 import { bondDoubled, type MetaView } from "@/lib/verdict";
 import type { PmMarketView } from "@/lib/pmamm";
 import { useNow } from "@/hooks/useClock";
@@ -10,15 +9,42 @@ import { whoIs } from "@/lib/demo/personas";
 type StepState = "done" | "current" | "todo" | "skipped";
 interface Step {
   name: string;
+  /** What this step is, in one plain sentence. */
+  desc?: React.ReactNode;
+  /** What happened, or what is happening now. */
   sub: React.ReactNode;
   state: StepState;
   progress?: number;
 }
 
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
+/** A window length in plain words: "2 min", "1 min 30 s", "3 h". */
+const mins = (secs: number) => {
+  if (secs % 3600 === 0) return `${secs / 3600} h`;
+  const m = Math.floor(secs / 60);
+  const s = secs % 60;
+  return m === 0 ? `${s} s` : s ? `${m} min ${s} s` : `${m} min`;
+};
 
-/** The resolution docket: Trading → Proposed → Challenge window → Jury vote → Resolved. */
-export function Timeline({ meta, pm }: { meta: MetaView; pm: PmMarketView | null }) {
+const CHECK = (
+  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
+    <path d="M2 6.4 4.8 9 10 3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+/** How a market resolves, as a vertical list: Trading → Proposed → Challenge window → Jury vote → Paid out. */
+export function Timeline({
+  meta,
+  pm,
+  bond,
+  layout = "v",
+}: {
+  meta: MetaView;
+  pm: PmMarketView | null;
+  bond?: string | null;
+  /** "rail": a compact vertical rail for the side of the action card, filled up to where the market stands. */
+  layout?: "v" | "rail";
+}) {
   const now = useNow();
   const phase = phaseOf(meta, now);
   const resolved = meta.status === "resolved";
@@ -123,19 +149,73 @@ export function Timeline({ meta, pm }: { meta: MetaView; pm: PmMarketView | null
         ? { name: "Resolved", state: "todo", sub: "Not this round" }
       : { name: "Resolved", state: "todo", sub: "—" };
 
+  trading.desc = "Anyone can buy Yes or No.";
+  proposal.name = "An answer is proposed";
+  proposal.desc = (
+    <>
+      After trading closes, a registered juror states the outcome and posts a bond{bond ? <> of {bond} mUSDC</> : null}.
+    </>
+  );
+  challenge.desc = (
+    <>Anyone who disagrees has {mins(meta.livenessSecs)} to challenge with the same bond. If nobody does, the answer stands.</>
+  );
+  jury.desc = <>Only if challenged. Verified jurors vote for {mins(meta.voteSecs)}; the majority decides.</>;
+  final.name = resolved ? "Resolved" : "Paid out";
+  final.desc = "Each winning token pays 1 mUSDC. Whoever was right gets the bounty.";
+
   const steps = [trading, proposal, challenge, jury, final];
+  if (layout === "rail") {
+    const short = ["Trading", "Answer proposed", "Challenge window", "Jury vote", resolved ? "Resolved" : "Paid out"];
+    const at = steps.findIndex((s) => s.state === "current");
+    const reached = at >= 0 ? at + (steps[at].progress ?? 0) : steps.filter((s) => s.state !== "todo").length - 1;
+    const fill = clamp(reached / (steps.length - 1));
+    return (
+      <ol className="steps-rail" aria-label="How this market resolves" style={{ "--fill": fill } as React.CSSProperties}>
+        {steps.map((s, i) => (
+          <li
+            key={i}
+            className={s.state}
+            aria-current={s.state === "current" ? "step" : undefined}
+            style={{ "--i": i, "--rp": s.progress ?? 0 } as React.CSSProperties}
+          >
+            <span className="rail-n" aria-hidden>
+              <span>{s.state === "done" ? CHECK : i + 1}</span>
+            </span>
+            <span className="rail-name">{short[i]}</span>
+            {s.state === "current" && (
+              <svg className="rail-clock" viewBox="0 0 20 20" aria-hidden>
+                <path d="M8.5 1.5h3M10 1.5v2.2M15.6 5.2l1.2-1.2" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                <circle cx="10" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="1.6" />
+                <g className="rail-clock-hand">
+                  <path d="M10 11V6.4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                </g>
+                <circle cx="10" cy="11" r="1.3" fill="currentColor" />
+              </svg>
+            )}
+            {(s.state === "current" || s.state === "done") && s.sub && s.sub !== "—" && (
+              <span className="rail-sub">{s.sub}</span>
+            )}
+            {s.state === "current" && s.desc && <span className="rail-desc">{s.desc}</span>}
+          </li>
+        ))}
+      </ol>
+    );
+  }
   return (
-    <ol className="track" aria-label="Resolution timeline">
-      {steps.map((s) => (
-        <li
-          key={s.name}
-          className={s.state}
-          aria-current={s.state === "current" ? "step" : undefined}
-          style={s.progress !== undefined ? ({ "--progress": `${(s.progress * 100).toFixed(1)}%` } as CSSProperties) : undefined}
-        >
-          <span className="dot" aria-hidden />
-          <span className="t-name">{s.name}</span>
-          <span className="t-sub">{s.sub}</span>
+    <ol className="steps-v" aria-label="How this market resolves">
+      {steps.map((s, i) => (
+        <li key={i} className={s.state} aria-current={s.state === "current" ? "step" : undefined}>
+          <span className="sv-n" aria-hidden>
+            {s.state === "done" ? CHECK : i + 1}
+          </span>
+          <div>
+            <span className="sv-name">
+              {s.name}
+              {s.state === "current" && <span className="sv-now">Now</span>}
+            </span>
+            {s.desc && s.state !== "done" && <p className="sv-desc">{s.desc}</p>}
+            {s.state !== "todo" && s.sub && s.sub !== "—" && <p className="sv-sub">{s.sub}</p>}
+          </div>
         </li>
       ))}
     </ol>

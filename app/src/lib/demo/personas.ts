@@ -14,6 +14,8 @@ export interface Persona {
 }
 
 export const PERSONAS: readonly Persona[] = [
+  // The guided demo's single wallet: the visitor plays every role with it, robots play the rest.
+  { id: "you", name: "You", role: "demo visitor" },
   { id: "alice", name: "Alice", role: "creator & trader" },
   { id: "bob", name: "Bob", role: "proposer" },
   { id: "carol", name: "Carol", role: "challenger" },
@@ -85,9 +87,15 @@ export function knownPersonaKeys(): Map<string, Persona> {
 }
 
 /** Which persona owns this address, if it is one of this browser's demo wallets. */
-export function personaOf(address: string | PublicKey | null | undefined): Persona | null {
+export function personaOf(
+  address: string | PublicKey | null | undefined,
+): Persona | null {
   if (!address || typeof window === "undefined") return null;
-  return knownPersonaKeys().get(typeof address === "string" ? address : address.toBase58()) ?? null;
+  return (
+    knownPersonaKeys().get(
+      typeof address === "string" ? address : address.toBase58(),
+    ) ?? null
+  );
 }
 
 /** "Bob" for this browser's demo wallets, otherwise a short address. */

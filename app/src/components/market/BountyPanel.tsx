@@ -16,10 +16,13 @@ export function BountyPanel({
   meta,
   fees,
   balances,
+  compact = false,
 }: {
   meta: MetaView;
   fees: BN | null;
   balances: Balances | undefined;
+  /** Inside a fold whose summary already shows the amount: drop the title and the big figure. */
+  compact?: boolean;
 }) {
   const { connection } = useConnection();
   const { publicKey } = useWallet();
@@ -44,12 +47,16 @@ export function BountyPanel({
   }
 
   return (
-    <section className="panel">
-      <h2 className="panel-title">Resolution bounty</h2>
-      <p className="num" style={{ fontSize: "1.6rem", margin: "0 0 4px" }}>
-        {fmtUsdc(total)} <span className="small muted">mUSDC</span>
-      </p>
-      <p className="small muted" style={{ marginTop: 0 }}>
+    <section className={compact ? "bounty-compact" : "panel"}>
+      {!compact && (
+        <>
+          <h2 className="panel-title">Bounty</h2>
+          <p className="bounty-amt">
+            {fmtUsdc(total)} <small>mUSDC</small>
+          </p>
+        </>
+      )}
+      <p className="bounty-text">
         {resolved ? (
           <>
             Paid out at resolution
@@ -57,14 +64,15 @@ export function BountyPanel({
           </>
         ) : (
           <>
-            {fmtUsdc(meta.bounty)} funded
-            {pendingFees.gtn(0) && <> + {fmtUsdc(pendingFees)} pm-AMM creator fees, swept in at finalize</>}. Goes to
-            whoever was right: the proposer if unchallenged, otherwise the side the jury backs. Aborted disputes add
-            20% of each bond to it.
+            Paid to whoever was right about the outcome: the proposer if nobody challenges, otherwise the side the jury
+            backs. It grows with every trade
+            {pendingFees.gtn(0) && <> ({fmtUsdc(pendingFees)} mUSDC of trading fees are added when the market settles)</>}.
           </>
         )}
       </p>
       {!resolved && publicKey && (
+        <details className="trade-more">
+          <summary>Add to the bounty</summary>
         <div className="amount-row">
           <input
             className="input num"
@@ -74,9 +82,10 @@ export function BountyPanel({
             onChange={(e) => setAmount(e.target.value)}
           />
           <button className="btn btn-quiet" disabled={!!busy} onClick={fund}>
-            Fund bounty
+            Add
           </button>
         </div>
+        </details>
       )}
     </section>
   );

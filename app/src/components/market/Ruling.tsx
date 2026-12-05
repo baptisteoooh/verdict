@@ -17,6 +17,26 @@ function Who({ role, addr }: { role: string; addr: PublicKey }) {
   );
 }
 
+const CHECK = (
+  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
+    <path d="M2 6.4 4.8 9 10 3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+function Step({ name, sub }: { n: number; name: React.ReactNode; sub: React.ReactNode }) {
+  return (
+    <li className="done">
+      <span className="sv-n" aria-hidden>
+        {CHECK}
+      </span>
+      <div>
+        <span className="sv-name">{name}</span>
+        <p className="sv-sub">{sub}</p>
+      </div>
+    </li>
+  );
+}
+
 /**
  * How a resolved market was decided: the case line (proposal, challenge, jury),
  * the ruling, and who was paid what. Everything is read from the market's
@@ -38,55 +58,38 @@ export function RulingRecord({ meta }: { meta: MetaView }) {
 
   return (
     <div>
-      <ol className="caseline" aria-label="How this market was decided">
-        <li className={overturned ? "" : final}>
-          <span className="cl-k">Proposed</span>
-          <span className={`cl-v side-${proposed}${overturned ? " struck" : ""}`}>{sideLabel(proposed)}</span>
-          <span className="cl-who">by {whoIs(meta.proposer)}</span>
-        </li>
+      <ol className="steps-v" aria-label="How this market was decided">
+        <Step n={1} name={<>Proposed <span className={overturned ? "struck" : `side-${proposed}`}>{sideLabel(proposed)}</span></>} sub={<>by {whoIs(meta.proposer)}, with a {fmtUsdc(bond, 0)} mUSDC bond</>} />
         {meta.disputed ? (
           <>
-            <li>
-              <span className="cl-k">Challenged</span>
-              <span className="cl-v">
-                Bond <span className="num">{fmtUsdc(bond)}</span>
-              </span>
-              <span className="cl-who">by {whoIs(meta.challenger)}</span>
-            </li>
-            <li className={final}>
-              <span className="cl-k">Jury</span>
-              <span className="cl-v num">
-                {Math.max(meta.votesYes, meta.votesNo)}–{Math.min(meta.votesYes, meta.votesNo)} for {sideLabel(final)}
-              </span>
-              <span className="cl-who">
-                {meta.votesYes + meta.votesNo} verified juror{meta.votesYes + meta.votesNo === 1 ? "" : "s"}
-              </span>
-            </li>
+            <Step n={2} name="Challenged" sub={<>by {whoIs(meta.challenger)}, matching the bond</>} />
+            <Step
+              n={3}
+              name={
+                <>
+                  Jury voted {Math.max(meta.votesYes, meta.votesNo)}–{Math.min(meta.votesYes, meta.votesNo)} for{" "}
+                  <span className={`side-${final}`}>{sideLabel(final)}</span>
+                </>
+              }
+              sub={`${meta.votesYes + meta.votesNo} verified juror${meta.votesYes + meta.votesNo === 1 ? "" : "s"}`}
+            />
           </>
         ) : (
-          <>
-            <li>
-              <span className="cl-k">Challenge window</span>
-              <span className="cl-v">Unchallenged</span>
-              <span className="cl-who">nobody disputed it</span>
-            </li>
-            <li className={final}>
-              <span className="cl-k">Jury</span>
-              <span className="cl-v">Not needed</span>
-              <span className="cl-who">proposal stood</span>
-            </li>
-          </>
+          <Step n={2} name="Nobody challenged" sub="The proposal stood, no jury needed" />
         )}
+        <Step
+          n={meta.disputed ? 4 : 3}
+          name={
+            <>
+              Resolved <span className={`side-${final}`}>{sideLabel(final)}</span>
+              {meta.disputed ? (overturned ? ", proposal overturned" : ", proposal upheld") : ""}
+            </>
+          }
+          sub={fmtDate(meta.resolvedTs)}
+        />
       </ol>
 
-      <div className={`ruling ${final}`}>
-        <div className="ruling-v">Resolved {sideLabel(final)}</div>
-        <div className="ruling-how">
-          <strong>{meta.disputed ? (overturned ? "Proposal overturned" : "Proposal upheld") : "Unchallenged"}</strong>
-          {fmtDate(meta.resolvedTs)}
-        </div>
-      </div>
-
+      <h3 className="ledger-title">Who was paid</h3>
       <ul className="ledger" aria-label="Payouts">
         {meta.disputed ? (
           <>

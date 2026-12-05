@@ -1,0 +1,636 @@
+"use client";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
+import Link from "next/link";
+import {
+  PublicKey,
+  type Keypair,
+  type Transaction,
+  type TransactionInstruction,
+} from "@solana/web3.js";
+import { useConnection } from "@solana/wallet-adapter-react";
+import { useNow } from "@/hooks/useClock";
+import { useStartDemo } from "@/components/Providers";
+import { OddsTerrain } from "@/components/demo/OddsTerrain";
+import {
+  ChallengerRole,
+  CreatorRole,
+  JurorRole,
+  TraderRole,
+  type RoleProps,
+} from "@/components/demo/roles";
+import {
+  clock,
+  emptySession,
+  loadSession,
+  money,
+  musdcBalance,
+  post,
+  saveSession,
+  sleep,
+  type DemoSession,
+  type Tag,
+} from "@/components/demo/demoApi";
+import { personaKeypair, setActivePersonaId } from "@/lib/demo/personas";
+import { fundWallet, registerDemoJuror } from "@/lib/demo/onboard";
+import { jurorPda } from "@/lib/pda";
+import { explorerAccount } from "@/lib/constants";
+import { describeError } from "@/lib/errors";
+import { sendIxs } from "@/lib/tx";
+import { fetchMetaByPmMarket } from "@/lib/verdict";
+
+type Stage = "loading" | "intro" | "setup" | "roles" | "tour" | "end";
+
+const ROLES = [
+  {
+    label: "Creator",
+    verb: "Launch a market",
+    pay: "Your question, your rules",
+    does: [
+      "Write a yes/no question",
+      "Seed it with 50 mUSDC",
+      "Watch robots trade on it",
+    ],
+  },
+  {
+    label: "Trader",
+    verb: "Buy YES or NO",
+    pay: "1 mUSDC per winning share",
+    does: [
+      "Pick YES or NO",
+      "The price is the crowd’s odds",
+      "Winners get 1 mUSDC a share",
+    ],
+  },
+  {
+    label: "Challenger",
+    verb: "Catch a wrong answer",
+    pay: "+9 mUSDC if you’re right",
+    does: [
+      "Spot a wrong answer",
+      "Stake a 10 mUSDC bond",
+      "A jury decides who’s right",
+    ],
+  },
+  {
+    label: "Juror",
+    verb: "Vote on a dispute",
+    pay: "+1.67 mUSDC with the majority",
+    does: [
+      "Verified human with World ID",
+      "One person, one seat",
+      "Vote, and earn with the majority",
+    ],
+  },
+] as const;
+
+const ICON = [
+  <path key="c" d="M5 5h18v18H5zM14 9.5v9M9.5 14h9" />,
+  <path key="t" d="M4 20l6-6 4 4 9-9M17 9h6v6" />,
+  <path key="ch" d="M8 24V4M8 5h13l-3.5 5 3.5 5H8" />,
+  <path key="j" d="M14 4v19M8 23h12M5 9h18M5 9l-3 7h6zM23 9l-3 7h6z" />,
+];
+
+const CHECK = (
+  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
+    <path
+      d="M2 6.4 4.8 9 10 3"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const SETUP = [
+  { k: "wallet", label: "Test wallet", note: "Created in this browser" },
+  { k: "money", label: "Test money", note: "Devnet SOL and 1,000 mUSDC" },
+  {
+    k: "wid",
+    label: "World ID",
+    note: "Proving you’re human (simulated in the demo)",
+  },
+  {
+    k: "case",
+    label: "Your jury case",
+    note: "A robot opens a market you can judge",
+  },
+] as const;
+type StepState = "todo" | "busy" | "done" | "error";
+
+/** "**bold**" → <b>bold</b> */
+function rich(s: string): ReactNode {
+  return s
+    .split(/(\*\*[^*]+\*\*)/g)
+    .map((part, i) =>
+      part.startsWith("**") && part.endsWith("**") ? (
+        <b key={i}>{part.slice(2, -2)}</b>
+      ) : (
+        <span key={i}>{part}</span>
+      ),
+    );
+}
+
+export default function DemoPage() {
+  const { connection } = useConnection();
+  const now = useNow();
+  const startDemo = useStartDemo();
+  const [kp, setKp] = useState<Keypair | null>(null);
+  const [session, setSession] = useState<DemoSession>(emptySession);
+  const [stage, setStage] = useState<Stage>("loading");
+  const [n, setN] = useState(0);
+  const [visit, setVisit] = useState(0);
+  const [results, setResults] = useState<(string | null)[]>([
+    null,
+    null,
+    null,
+    null,
+  ]);
+  const [recapOpen, setRecapOpen] = useState(false);
+  const [balance, setBalance] = useState<number | null>(null);
+  const [steps, setSteps] = useState<StepState[]>([
+    "todo",
+    "todo",
+    "todo",
+    "todo",
+  ]);
+  const [setupError, setSetupError] = useState<string | null>(null);
+  const [juryEnd, setJuryEnd] = useState<number | null>(null);
+  const recapRef = useRef<HTMLDialogElement>(null);
+
+  const update = useCallback((f: (s: DemoSession) => DemoSession) => {
+    setSession((s) => {
+      const next = f(s);
+      saveSession(next);
+      return next;
+    });
+  }, []);
+
+  // a returning visitor (wallet registered as a juror) goes straight to the roles
+  useEffect(() => {
+    const k = personaKeypair("you");
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setKp(k);
+    setSession(loadSession());
+    let off = false;
+    connection
+      .getAccountInfo(jurorPda(k.publicKey))
+      .then((info) => {
+        if (off) return;
+        if (info) {
+          setActivePersonaId("you");
+          startDemo();
+          setSteps(["done", "done", "done", "done"]);
+          setStage("roles");
+        } else setStage("intro");
+      })
+      .catch(() => !off && setStage("intro"));
+    return () => {
+      off = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connection]);
+
+  // the test account's balance
+  useEffect(() => {
+    if (!kp || stage === "intro" || stage === "loading") return;
+    let off = false;
+    const read = () =>
+      musdcBalance(connection, kp.publicKey).then((b) => !off && setBalance(b));
+    void read();
+    const t = setInterval(read, 6000);
+    return () => {
+      off = true;
+      clearInterval(t);
+    };
+  }, [kp, connection, stage, n]);
+
+  // when the jury case opens to a dispute (shown on the Juror card)
+  useEffect(() => {
+    if (!session.juryMarket || stage !== "roles") return;
+    let off = false;
+    fetchMetaByPmMarket(connection, new PublicKey(session.juryMarket))
+      .then((m) => !off && m && setJuryEnd(m.endTs))
+      .catch(() => {});
+    return () => {
+      off = true;
+    };
+  }, [session.juryMarket, stage, connection]);
+
+  const openJuryCase = useCallback(
+    async (k: Keypair) => {
+      setSteps((s) => s.map((x, i) => (i === 3 ? "busy" : x)));
+      try {
+        const r = await post<{ market: string }>("/api/demo/case", {
+          kind: "jury",
+          wallet: k.publicKey.toBase58(),
+        });
+        update((s) => ({ ...s, juryMarket: r.market }));
+        setSteps((s) => s.map((x, i) => (i === 3 ? "done" : x)));
+      } catch {
+        // not blocking: the Juror role asks again when you open it
+        setSteps((s) => s.map((x, i) => (i === 3 ? "error" : x)));
+      }
+    },
+    [update],
+  );
+
+  const setup = async () => {
+    if (!kp) return;
+    setStage("setup");
+    setSetupError(null);
+    setActivePersonaId("you");
+    startDemo();
+    const mark = (i: number, st: StepState) =>
+      setSteps((s) => s.map((x, j) => (j === i ? st : x)));
+    let at = 0;
+    try {
+      mark(0, "done");
+      await sleep(500);
+      at = 1;
+      mark(1, "busy");
+      const addr = kp.publicKey.toBase58();
+      const enough = async () =>
+        (await connection.getBalance(kp.publicKey)) >= 50_000_000 &&
+        (await musdcBalance(connection, kp.publicKey)) >= 100;
+      if (!(await enough())) {
+        const r = await fundWallet(addr, "you");
+        if (!r.ok)
+          throw new Error(
+            r.error ?? "The demo couldn’t fund your test wallet.",
+          );
+        let ok = false;
+        for (let i = 0; i < 30 && !ok; i++) {
+          await sleep(2000);
+          ok = await enough();
+        }
+        if (!ok)
+          throw new Error(
+            "The test money is taking a while to arrive. Try again in a minute.",
+          );
+      }
+      mark(1, "done");
+      at = 2;
+      mark(2, "busy");
+      await registerDemoJuror(connection, kp);
+      mark(2, "done");
+      void openJuryCase(kp);
+      await sleep(900);
+      setStage("roles");
+    } catch (e) {
+      mark(at, "error");
+      setSetupError(describeError(e));
+    }
+  };
+
+  const signer = useCallback(
+    (k: Keypair) => ({
+      publicKey: k.publicKey,
+      signTransaction: async <T extends Transaction>(tx: T) => {
+        tx.partialSign(k);
+        return tx;
+      },
+    }),
+    [],
+  );
+
+  const send = useCallback(
+    async (ixs: TransactionInstruction[]) => {
+      if (!kp) throw new Error("No test wallet.");
+      const sig = await sendIxs(connection, signer(kp), ixs);
+      update((s) => ({ ...s, sigs: [...s.sigs, sig].slice(-40) }));
+      return sig;
+    },
+    [kp, connection, signer, update],
+  );
+
+  const finish = useCallback(
+    (tag: Tag, recap: string[], result: string) => {
+      update((s) => ({
+        ...s,
+        done: s.done.map((d, i) => (i === n ? true : d)),
+        tags: s.tags.map((t, i) => (i === n ? tag : t)),
+        recaps: s.recaps.map((r, i) => (i === n ? recap : r)),
+      }));
+      setResults((r) => r.map((x, i) => (i === n ? result : x)));
+      setTimeout(() => setRecapOpen(true), 1800);
+    },
+    [n, update],
+  );
+
+  // the end-of-role recap opens as a window over the finished market
+  useEffect(() => {
+    const d = recapRef.current;
+    if (!d) return;
+    const show = recapOpen && stage === "tour";
+    if (show && !d.open) d.showModal();
+    if (!show && d.open) d.close();
+  }, [recapOpen, stage]);
+
+  const tried = session.done.filter(Boolean).length;
+  const exit = () => {
+    setRecapOpen(false);
+    setStage(tried === 4 ? "end" : "roles");
+    window.scrollTo({ top: 0 });
+  };
+  const exitLabel = tried === 4 ? "See what you did →" : "Try another role →";
+
+  const open = (i: number) => {
+    setN(i);
+    setResults((r) => r.map((x, j) => (j === i ? null : x)));
+    setVisit((v) => v + 1);
+    setStage("tour");
+    window.scrollTo({ top: 0 });
+  };
+
+  const again = () => {
+    update((s) => ({ ...emptySession(), juryMarket: undefined, sigs: s.sigs }));
+    setResults([null, null, null, null]);
+    setStage("roles");
+  };
+
+  const roleProps: RoleProps | null = kp
+    ? {
+        connection,
+        wallet: kp,
+        now,
+        send,
+        finish,
+        result: results[n],
+        onExit: exit,
+        exitLabel,
+        juryMarket: session.juryMarket ?? null,
+        setJuryMarket: (m) => update((s) => ({ ...s, juryMarket: m })),
+      }
+    : null;
+
+  const juryCard =
+    session.juryMarket && juryEnd
+      ? now < juryEnd
+        ? `Dispute opens in ${clock(juryEnd - now)}`
+        : "Your case is ready"
+      : null;
+
+  return (
+    <div className="dp">
+      {(stage === "loading" || stage === "intro" || stage === "setup") && (
+        <section className="wrap dp-roles dp-intro dp-banded">
+          <OddsTerrain />
+          <h1 className="page-title">Try Verdict in your browser</h1>
+          <p className="dp-roles-sub">
+            Play each role of a prediction market that settles honestly: create,
+            trade, catch a lie, judge it. Every step is a real transaction on
+            Solana devnet, with test money. Robots play everyone else.
+          </p>
+          <ol className="dp-build dp-steps" aria-label="Getting ready">
+            {SETUP.map((s, i) => (
+              <li
+                key={s.k}
+                className={
+                  steps[i] === "done"
+                    ? "on"
+                    : steps[i] === "todo"
+                      ? ""
+                      : `is-${steps[i]}`
+                }
+                style={{ "--i": i } as CSSProperties}
+              >
+                <span className="dp-build-n">
+                  {steps[i] === "done" ? CHECK : i + 1}
+                </span>
+                <strong>{s.label}</strong>
+                <span>
+                  {steps[i] === "busy"
+                    ? i === 1
+                      ? "Sending devnet SOL and 1,000 mUSDC…"
+                      : i === 2
+                        ? "Verifying you’re a unique human…"
+                        : i === 3
+                          ? "Opening a market you can judge…"
+                          : s.note
+                    : i === 2 && steps[i] === "done"
+                      ? "Verified human · one juror seat"
+                      : s.note}
+                </span>
+              </li>
+            ))}
+          </ol>
+          {setupError && (
+            <p className="dp-error" role="alert">
+              {setupError}
+            </p>
+          )}
+          <div className="hero-actions">
+            <button
+              className="btn btn-primary btn-lg"
+              onClick={setup}
+              disabled={stage !== "intro" && !setupError}
+            >
+              {stage === "setup" && !setupError
+                ? "Getting ready…"
+                : setupError
+                  ? "Try again"
+                  : "Start"}{" "}
+              <span className="btn-arrow" aria-hidden="true">
+                →
+              </span>
+            </button>
+          </div>
+          <p className="hero-note">
+            No wallet needed: the test wallet lives in this browser. World ID is
+            simulated in the demo; the live app verifies with the real World ID.
+          </p>
+        </section>
+      )}
+
+      {stage === "roles" && (
+        <section className="wrap dp-roles dp-banded">
+          <OddsTerrain />
+          <h1 className="page-title">Try Verdict as…</h1>
+          <p className="dp-roles-sub">
+            Pick a role. Each is a real devnet transaction with test money;
+            robots play everyone else.
+          </p>
+          <p className="dp-roles-bal">
+            Your test account ·{" "}
+            <b>{balance === null ? "…" : `${money(balance)} mUSDC`}</b>
+          </p>
+          <ul className="dp-roles-grid">
+            {ROLES.map((x, i) => {
+              const tag = session.tags[i];
+              return (
+                <li
+                  key={x.label}
+                  className={session.done[i] ? "is-done" : undefined}
+                  style={
+                    {
+                      "--i": i,
+                      "--c": [
+                        "var(--text)",
+                        "var(--yes)",
+                        "var(--no)",
+                        "var(--text)",
+                      ][i],
+                    } as CSSProperties
+                  }
+                >
+                  <button type="button" onClick={() => open(i)}>
+                    <svg
+                      className="dp-role-icon"
+                      viewBox="0 0 28 28"
+                      aria-hidden
+                    >
+                      {ICON[i]}
+                    </svg>
+                    <strong>{x.label}</strong>
+                    <span className="dp-role-verb">{x.verb}</span>
+                    <ul className="dp-role-does">
+                      {x.does.map((d) => (
+                        <li
+                          key={d}
+                          className={
+                            d.includes("World ID") ? "is-wid" : undefined
+                          }
+                        >
+                          {d}
+                        </li>
+                      ))}
+                    </ul>
+                    <span
+                      className={`dp-role-pay is-${tag?.tone ?? (i === 0 ? "ink" : "yes")}`}
+                    >
+                      {tag?.t ?? x.pay}
+                    </span>
+                    {i === 3 && juryCard && !session.done[3] && (
+                      <span className="dp-role-when">{juryCard}</span>
+                    )}
+                    <span className="dp-role-go">
+                      {session.done[i] ? (
+                        <>{CHECK} Done · try again</>
+                      ) : (
+                        "Try it"
+                      )}{" "}
+                      <span aria-hidden>→</span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {tried === 4 && (
+            <button
+              className="btn btn-primary btn-lg"
+              onClick={() => setStage("end")}
+            >
+              See what you did{" "}
+              <span className="btn-arrow" aria-hidden="true">
+                →
+              </span>
+            </button>
+          )}
+        </section>
+      )}
+
+      {stage === "tour" && roleProps && (
+        <section className="wrap dp-stage dp-banded">
+          <OddsTerrain />
+          <div className="dp-rolebar">
+            <button type="button" className="dp-back" onClick={exit}>
+              <span aria-hidden>←</span> All roles
+            </button>
+            <p>
+              You’re the <b>{ROLES[n].label}</b>
+              <span> · {ROLES[n].verb}</span>
+            </p>
+            <span className="dp-rolebar-count">
+              {tried} of 4 roles tried
+              {balance !== null && <> · {money(balance)} mUSDC</>}
+            </span>
+          </div>
+          {n === 0 && <CreatorRole key={visit} {...roleProps} />}
+          {n === 1 && <TraderRole key={visit} {...roleProps} />}
+          {n === 2 && <ChallengerRole key={visit} {...roleProps} />}
+          {n === 3 && <JurorRole key={visit} {...roleProps} />}
+        </section>
+      )}
+
+      {stage === "end" && kp && (
+        <section className="wrap dp-end">
+          <p className="dp-kicker">That’s Verdict</p>
+          <h1 className="page-title">
+            You tried all four roles: creator, trader, challenger and juror.
+          </h1>
+          <ul className="dp-recap">
+            <li>Lying cost Robot Dana her bond; being right paid you.</li>
+            <li>
+              Nobody, not even a market’s creator, can settle it another way.
+            </li>
+            <li>
+              You signed {session.sigs.length} devnet transactions.{" "}
+              <a
+                href={explorerAccount(kp.publicKey.toBase58())}
+                target="_blank"
+                rel="noreferrer"
+              >
+                See them on the explorer
+              </a>
+              .
+            </li>
+          </ul>
+          <div className="hero-actions">
+            <Link href="/create" className="btn btn-primary btn-lg">
+              Create your own market{" "}
+              <span className="btn-arrow" aria-hidden="true">
+                →
+              </span>
+            </Link>
+            <button className="btn btn-quiet btn-lg" onClick={again}>
+              Run it again
+            </button>
+          </div>
+        </section>
+      )}
+
+      <dialog
+        ref={recapRef}
+        className="dp-dialog dp-recap-dialog"
+        onCancel={(e) => (e.preventDefault(), setRecapOpen(false))}
+      >
+        <div className="dp-recap-head">
+          <span className="dp-done-icon" aria-hidden>
+            {CHECK}
+          </span>
+          <div>
+            <p>{ROLES[n].label} role done</p>
+            <strong className={`is-${session.tags[n]?.tone ?? "ink"}`}>
+              {session.tags[n]?.t}
+            </strong>
+          </div>
+        </div>
+        <ol className="dp-sum-list" aria-label="What happened">
+          {(session.recaps[n] ?? []).map((l, i) => (
+            <li key={i} style={{ "--i": i } as CSSProperties}>
+              {rich(l)}
+            </li>
+          ))}
+        </ol>
+        <div className="dp-dialog-actions">
+          <button className="btn btn-primary btn-lg" onClick={exit}>
+            {exitLabel}
+          </button>
+          <button className="dp-cancel" onClick={() => setRecapOpen(false)}>
+            Stay on this market
+          </button>
+        </div>
+      </dialog>
+    </div>
+  );
+}

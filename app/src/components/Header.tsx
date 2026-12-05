@@ -11,18 +11,18 @@ import { fmtUsdc } from "@/lib/format";
 import { refreshAll } from "@/hooks/usePoll";
 import { Gavel } from "./Gavel";
 import { DemoBar } from "./DemoBar";
-import { DEMO_WALLET_NAME, DemoWalletAdapter } from "@/lib/demo/DemoWalletAdapter";
+import { DemoWalletAdapter } from "@/lib/demo/DemoWalletAdapter";
 
 const NAV = [
-  { href: "/", label: "Markets" },
-  { href: "/jury", label: "Jury room" },
+  { href: "/markets", label: "Markets" },
   { href: "/create", label: "Create" },
+  { href: "/jury", label: "Jury room" },
   { href: "/how-it-works", label: "How it works" },
 ];
 
 export function Header() {
   const pathname = usePathname();
-  const { publicKey, wallet, select } = useWallet();
+  const { publicKey, wallet } = useWallet();
   const isDemo = wallet?.adapter instanceof DemoWalletAdapter;
   const { data: bal } = useBalances(publicKey);
   const { notify } = useTx();
@@ -55,7 +55,7 @@ export function Header() {
   }
 
   return (
-    <header className="site-header">
+    <header className={pathname === "/" ? "site-header is-home" : "site-header"}>
       <div className="wrap header-row">
         <Link href="/" className="brand" aria-label="Verdict home">
           <Gavel />
@@ -63,7 +63,7 @@ export function Header() {
         </Link>
         <nav className="main-nav" aria-label="Main">
           {NAV.map((n) => {
-            const active = n.href === "/" ? pathname === "/" || pathname.startsWith("/market") : pathname.startsWith(n.href);
+            const active = n.href === "/markets" ? pathname.startsWith("/market") : pathname.startsWith(n.href);
             return (
               <Link key={n.href} href={n.href} className={active ? "active" : undefined} aria-current={active ? "page" : undefined}>
                 {n.label}
@@ -73,7 +73,7 @@ export function Header() {
         </nav>
         <div className="header-tools">
           <span className="devnet" title="All funds are test tokens on Solana devnet">
-            Devnet
+            Solana devnet
           </span>
           {!isDemo && publicKey && bal && bal.sol < 0.01 && (
             <a className="balance" href="https://faucet.solana.com" target="_blank" rel="noreferrer" style={{ color: "var(--warn)" }} title="Get free devnet SOL for fees">
@@ -85,14 +85,10 @@ export function Header() {
               <span className="num">{musdc !== undefined ? fmtUsdc(musdc) : "…"}</span> mUSDC
             </span>
           )}
-          {mounted && !publicKey && pathname !== "/" && (
-            <button
-              className="btn btn-quiet btn-demo"
-              onClick={() => select(DEMO_WALLET_NAME)}
-              title="In-browser devnet wallets for every role (creator, proposer, challenger, jurors). Funded automatically."
-            >
-              Try with demo wallets
-            </button>
+          {mounted && !publicKey && pathname !== "/" && pathname !== "/demo" && (
+            <Link className="btn btn-quiet btn-demo" href="/demo" title="Play every role with a test wallet in your browser. No install needed.">
+              Try the demo
+            </Link>
           )}
           {publicKey && !isDemo && (
             <button className="btn btn-quiet" onClick={faucet} disabled={claiming}>
