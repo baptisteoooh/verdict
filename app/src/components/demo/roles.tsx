@@ -105,13 +105,6 @@ const WID_OK_ICON = (
     />
   </svg>
 );
-const WID_ICON = (
-  <svg viewBox="0 0 28 28" aria-hidden>
-    <circle cx="14" cy="14" r="11" />
-    <circle cx="14" cy="14" r="5.5" />
-  </svg>
-);
-
 const pct = (p: number) => Math.round(p * 100);
 const up = (s: Side) => s.toUpperCase();
 
