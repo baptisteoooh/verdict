@@ -8,10 +8,14 @@ export const DEMO_TAG = "[demo]";
 export const isDemoRules = (rules: string) =>
   rules.trimStart().startsWith(DEMO_TAG);
 
-/** Trader role: a long-running market the visitor buys into, and robots trade against. */
+/**
+ * Every case is a real-life question that no price feed can settle: that is what Verdict is for.
+ *
+ * Trader role: a long-running market the visitor buys into, and robots trade against.
+ */
 export const TRADE_CASE = {
-  question: "Will SOL close above $200 on Dec 31, 2026?",
-  rules: `${DEMO_TAG} YES if SOL/USD closes above $200 on Dec 31, 2026 (UTC daily close, CoinGecko). Robots trade here so you can see prices move.`,
+  question: "Will the Eiffel Tower close for a day before Dec 31, 2026?",
+  rules: `${DEMO_TAG} YES if the Eiffel Tower stays closed to visitors for a full day, for any reason (strike, weather, works), between Dec 1 and Dec 31, 2026, per its official announcements. Robots trade here so you can see prices move.`,
   /** Opening YES price and robot liquidity. */
   priceBps: 4100,
   liquidity: 200,
@@ -24,8 +28,8 @@ export const TRADE_CASE = {
  * catch it. The truth is YES.
  */
 export const CHALLENGE_CASE = {
-  question: "Did SOL trade above $1 on Dec 1, 2026?",
-  rules: `${DEMO_TAG} YES if SOL/USD traded above $1 at any time on Dec 1, 2026 (UTC, CoinGecko). Demo case: robot Dana proposes the wrong answer.`,
+  question: "Did Notre-Dame de Paris reopen to the public in 2024?",
+  rules: `${DEMO_TAG} YES if Notre-Dame de Paris reopened to visitors at any time in 2024 (it did, on Dec 8, 2024). Demo case: robot Dana proposes the wrong answer.`,
   truth: "yes" as const,
   priceBps: 9000,
   liquidity: 50,
@@ -35,12 +39,12 @@ export const CHALLENGE_CASE = {
 /**
  * Juror role: a market a robot opens right after the visitor registers as a juror, so they can
  * judge it (jurors must register before trading closes). Robots propose the wrong answer, another
- * robot challenges, and the dispute comes to the visitor's jury. The truth is YES: the Verdict
- * program was deployed to devnet on Dec 2, 2026.
+ * robot challenges, and the dispute comes to the visitor's jury. The truth is YES: the athletes
+ * paraded on boats down the Seine on July 26, 2024.
  */
 export const JURY_CASE = {
-  question: "Was Verdict live on Solana devnet before Dec 5, 2026?",
-  rules: `${DEMO_TAG} YES if the Verdict program 9RxHa1XRtmFbzRuZfdUUgisyDzkNayaqYKJXthdFJ2Po ran on Solana devnet before Dec 5, 2026 (UTC). Check the explorer.`,
+  question: "Did the Paris 2024 Olympics open with a ceremony on the Seine?",
+  rules: `${DEMO_TAG} YES if the opening ceremony of the Paris 2024 Olympic Games took place on the river Seine.`,
   truth: "yes" as const,
   priceBps: 7200,
   liquidity: 50,

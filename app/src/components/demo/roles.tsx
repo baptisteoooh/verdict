@@ -40,6 +40,7 @@ import {
 import {
   CHALLENGE_CASE,
   CREATOR_CASE,
+  DEMO_TAG,
   JURY_CASE,
   ROBOT_LABEL,
   TRADE_CASE,
@@ -105,6 +106,64 @@ const WID_OK_ICON = (
     />
   </svg>
 );
+/** Not verified yet: a ring around an iris, which pulses while World ID "scans". */
+const WID_SCAN_ICON = (
+  <svg viewBox="0 0 28 28" aria-hidden>
+    <circle cx="14" cy="14" r="12" />
+    <circle cx="14" cy="14" r="5" />
+  </svg>
+);
+
+type WidState = "idle" | "scan" | "ok";
+
+/** The juror's World ID seat: connect, a short (simulated) scan, then the verified badge. */
+function WorldIdSeat({
+  state,
+  onConnect,
+}: {
+  state: WidState;
+  onConnect: () => void;
+}) {
+  if (state === "ok")
+    return (
+      <div className="dp-wid is-ok" role="status">
+        {WID_OK_ICON}
+        <div>
+          <strong>Verified human · one juror seat</strong>
+          <span>
+            World ID, simulated in the demo. Registered before this market
+            closed.
+          </span>
+        </div>
+      </div>
+    );
+  if (state === "scan")
+    return (
+      <div className="dp-wid is-scan" role="status">
+        {WID_SCAN_ICON}
+        <div>
+          <strong>Verifying with World ID…</strong>
+          <span>
+            Proving you’re a unique human. In the real app, the World app on
+            your phone does this.
+          </span>
+        </div>
+      </div>
+    );
+  return (
+    <button type="button" className="dp-wid dp-wid-btn" onClick={onConnect}>
+      {WID_SCAN_ICON}
+      <div>
+        <strong>Connect World ID</strong>
+        <span>Only verified humans can judge: one person, one seat.</span>
+      </div>
+      <span className="dp-wid-go" aria-hidden>
+        →
+      </span>
+    </button>
+  );
+}
+
 const pct = (p: number) => Math.round(p * 100);
 const up = (s: Side) => s.toUpperCase();
 
@@ -315,26 +374,68 @@ function RoleFrame(p: FrameProps) {
 
 /* ----------------------------------------------------------------- creator */
 
-const BUILD = [
-  { k: "Question", v: "Written on-chain" },
-  { k: "Pool", v: "pm-AMM opened" },
-  { k: "Liquidity", v: `${CREATOR_CASE.liquidity} mUSDC added` },
-  { k: "Bounty", v: `${CREATOR_CASE.bounty} mUSDC funded` },
-];
+/** Real-life questions to start from: things no price feed can settle. */
+const PRESETS = [
+  {
+    question: "Will it snow in Paris on Dec 25, 2026?",
+    source: "Météo-France reports snowfall in Paris that day",
+  },
+  {
+    question: "Will the Louvre get over 9 million visitors in 2026?",
+    source: "the Louvre's official 2026 attendance figure",
+  },
+  {
+    question: "Will my town open its new bike lane before March 2027?",
+    source: "the town hall's announcement that the lane is open",
+  },
+] as const;
+
+const DURATIONS = [
+  { label: "1 day", secs: 24 * 3600 },
+  { label: "7 days", secs: 7 * 24 * 3600 },
+  { label: "30 days", secs: 30 * 24 * 3600 },
+] as const;
+
+const BUILD = ["Question", "Pool", "Liquidity", "Bounty"] as const;
+
+/** Pace of the creator role, so each step can be read before the next one lands. */
+const STEP_MS = 1400;
+const TRADE_MS = 2400;
 
 export function CreatorRole(p: RoleProps) {
   const { feed, push } = useFeed();
-  const [q, setQ] = useState(CREATOR_CASE.question);
+  const [q, setQ] = useState<string>(CREATOR_CASE.question);
+  const [source, setSource] = useState<string>(PRESETS[0].source);
+  const [dur, setDur] = useState(1);
+  const [odds, setOdds] = useState(Math.round(CREATOR_CASE.priceBps / 100));
+  const [liq, setLiq] = useState(CREATOR_CASE.liquidity);
+  const [bounty, setBounty] = useState(CREATOR_CASE.bounty);
   const [built, setBuilt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [market, setMarket] = useState<PublicKey | null>(null);
   const [yes, setYes] = useState<number | null>(null);
   const [live, setLive] = useState<ReactNode>(
-    "Edit the question if you like, then launch it.",
+    "Every setting of the bet is yours: change any of them, then launch.",
   );
   const tooLong = utf8Len(q.trim()) > 64;
-  const invalid = !q.trim() || tooLong;
+  const badMoney =
+    !Number.isFinite(liq) ||
+    liq < 10 ||
+    liq > 500 ||
+    !Number.isFinite(bounty) ||
+    bounty < 1 ||
+    bounty > 50;
+  const locked = busy || !!market;
+  const closes = DURATIONS[dur].label;
+  const rules = `${DEMO_TAG} YES if ${source.trim()}. Opened from the guided demo.`;
+  const invalid =
+    !q.trim() || tooLong || !source.trim() || badMoney || utf8Len(rules) > 280;
+
+  const pick = (i: number) => {
+    setQ(PRESETS[i].question);
+    setSource(PRESETS[i].source);
+  };
 
   const launch = async () => {
     setBusy(true);
@@ -346,23 +447,38 @@ export function CreatorRole(p: RoleProps) {
         const { ixs, pmMarket } = await buildCreateMarket(p.connection, {
           creator: p.wallet.publicKey,
           marketId: randomMarketId(),
-          endTs: p.now + CREATOR_CASE.durationSecs,
+          endTs: p.now + DURATIONS[dur].secs,
           question: q.trim(),
-          rules: CREATOR_CASE.rules,
-          initialPriceBps: CREATOR_CASE.priceBps,
+          rules,
+          initialPriceBps: odds * 100,
         });
         const sig = await p.send(ixs);
         pm = pmMarket;
         setMarket(pmMarket);
+        setBuilt(1);
+        setLive(
+          "Your question is on-chain. Verdict, not you, holds the right to settle it.",
+        );
+        await sleep(STEP_MS);
         setBuilt(2);
-        push("You opened the market: question on-chain, pm-AMM pool created.", {
-          you: true,
-          sig,
-        });
+        setLive(
+          <>
+            pm-AMM opened a trading pool at <b>{odds}% YES</b>, the odds you
+            set.
+          </>,
+        );
+        push(
+          `You opened the market: question on-chain, pm-AMM pool at ${odds}% YES.`,
+          {
+            you: true,
+            sig,
+          },
+        );
+        await sleep(STEP_MS);
       }
       if (built < 4) {
         setLive(
-          `Adding ${CREATOR_CASE.liquidity} mUSDC of liquidity and a ${CREATOR_CASE.bounty} mUSDC bounty…`,
+          `Adding ${liq} mUSDC of liquidity and a ${bounty} mUSDC bounty…`,
         );
         const meta = await fetchMetaByPmMarket(p.connection, pm);
         if (!meta)
@@ -373,32 +489,45 @@ export function CreatorRole(p: RoleProps) {
           p.connection,
           pm,
           p.wallet.publicKey,
-          new BN(CREATOR_CASE.liquidity * 1e6),
+          new BN(liq * 1e6),
         );
-        const bounty = await buildFundBounty(
+        const fund = await buildFundBounty(
           p.connection,
           meta,
           p.wallet.publicKey,
-          new BN(CREATOR_CASE.bounty * 1e6),
+          new BN(bounty * 1e6),
         );
-        const sig2 = await p.send([...deposit, ...bounty]);
+        const sig2 = await p.send([...deposit, ...fund]);
+        setBuilt(3);
+        setLive(
+          <>
+            {liq} mUSDC of liquidity: now people can trade without waiting for
+            each other.
+          </>,
+        );
+        await sleep(STEP_MS);
         setBuilt(4);
-        setYes(Math.round(CREATOR_CASE.priceBps / 100));
+        setYes(odds);
+        setLive(
+          <>
+            A {bounty} mUSDC bounty waits for whoever reports the true answer.
+          </>,
+        );
         push(
-          `You added ${CREATOR_CASE.liquidity} mUSDC of liquidity and a ${CREATOR_CASE.bounty} mUSDC bounty.`,
+          `You added ${liq} mUSDC of liquidity and a ${bounty} mUSDC bounty.`,
           { you: true, sig: sig2 },
         );
+        await sleep(STEP_MS);
       }
       setLive(
         <>
-          Your market is <b className="is-yes">live</b>. Robots are trading on
-          it…
+          Your market is <b className="is-yes">live</b>. Robots are coming to
+          trade on it…
         </>,
       );
       // give devnet a moment to show the new liquidity to the robots
       await sleep(2500);
-      const start = Math.round(CREATOR_CASE.priceBps / 100);
-      let last = start;
+      let last = odds;
       const { trades } = await post<{
         trades: {
           robot: RobotName;
@@ -409,7 +538,7 @@ export function CreatorRole(p: RoleProps) {
         }[];
       }>("/api/demo/trade", { market: pm.toBase58() });
       for (const t of trades) {
-        await sleep(900);
+        await sleep(TRADE_MS);
         last = pct(t.yesAfter);
         setYes(last);
         push(
@@ -420,16 +549,17 @@ export function CreatorRole(p: RoleProps) {
           { sig: t.signature },
         );
       }
-      await sleep(900);
+      await sleep(TRADE_MS);
       setLive(
         "Each trade moved the price, and part of every fee grows the bounty.",
       );
+      await sleep(STEP_MS);
       p.finish(
         { t: "Market launched", tone: "ink" },
         [
-          `You put in **${CREATOR_CASE.liquidity + CREATOR_CASE.bounty} mUSDC**: ${CREATOR_CASE.liquidity} of liquidity so people can trade, and a ${CREATOR_CASE.bounty} mUSDC bounty for whoever settles it right.`,
-          `You set the opening odds at **${start}%**; robots traded: YES went **${start}% → ${last}%**.`,
-          `Trading closes in **7 days**; then only Verdict can settle it. Demo markets stay out of the public list.`,
+          `You put in **${liq + bounty} mUSDC**: ${liq} of liquidity so people can trade, and a ${bounty} mUSDC bounty for whoever settles it right.`,
+          `You set the opening odds at **${odds}%**; robots traded: YES went **${odds}% → ${last}%**.`,
+          `Trading closes in **${closes}**; then only Verdict can settle it. Demo markets stay out of the public list.`,
         ],
         "Your market is live and trading.",
       );
@@ -441,6 +571,7 @@ export function CreatorRole(p: RoleProps) {
     }
   };
 
+  const step = busy && built < 4 ? built : -1;
   return (
     <RoleFrame
       role={0}
@@ -451,48 +582,131 @@ export function CreatorRole(p: RoleProps) {
       yes={built >= 4 ? yes : null}
       draft={
         <>
-          <label className="dp-qedit">
-            <span>Your question</span>
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              disabled={busy || !!market}
-              maxLength={80}
-              aria-invalid={tooLong}
-            />
-            {tooLong && <small>Keep it under 64 characters.</small>}
-          </label>
-          <dl className="dp-draft">
-            <div>
-              <dt>Trading closes</dt>
-              <dd>in 7 days</dd>
+          {!market && (
+            <div
+              className="dp-presets"
+              role="group"
+              aria-label="Start from an example"
+            >
+              <span>Start from</span>
+              {PRESETS.map((x, i) => (
+                <button
+                  key={x.question}
+                  type="button"
+                  className={q === x.question ? "is-on" : undefined}
+                  onClick={() => pick(i)}
+                  disabled={locked}
+                >
+                  {["Snow at Christmas", "Louvre visitors", "A bike lane"][i]}
+                </button>
+              ))}
             </div>
-            <div>
-              <dt>Settles on</dt>
-              <dd>Météo-France</dd>
-            </div>
-            <div className="is-yes">
-              <dt>Starting liquidity</dt>
-              <dd>{CREATOR_CASE.liquidity} mUSDC</dd>
-            </div>
-            <div className="is-no">
-              <dt>Bounty</dt>
-              <dd>{CREATOR_CASE.bounty} mUSDC</dd>
-            </div>
-          </dl>
+          )}
+          <div className="dp-form">
+            <label className="dp-qedit is-wide">
+              <span>Question</span>
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                disabled={locked}
+                maxLength={80}
+                aria-invalid={tooLong}
+              />
+              {tooLong && <small>Keep it under 64 characters.</small>}
+            </label>
+            <label className="dp-qedit is-wide">
+              <span>YES if…</span>
+              <input
+                value={source}
+                onChange={(e) => setSource(e.target.value)}
+                disabled={locked}
+                maxLength={140}
+              />
+            </label>
+            <label className="dp-qedit">
+              <span>Trading closes in</span>
+              <select
+                value={dur}
+                onChange={(e) => setDur(Number(e.target.value))}
+                disabled={locked}
+              >
+                {DURATIONS.map((d, i) => (
+                  <option key={d.label} value={i}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="dp-qedit">
+              <span>
+                Opening odds · <b>{odds}% YES</b>
+              </span>
+              <input
+                type="range"
+                min={5}
+                max={95}
+                step={5}
+                value={odds}
+                onChange={(e) => setOdds(Number(e.target.value))}
+                disabled={locked}
+              />
+            </label>
+            <label className="dp-qedit is-yes">
+              <span>Liquidity (mUSDC)</span>
+              <input
+                type="number"
+                min={10}
+                max={500}
+                step={10}
+                value={liq}
+                onChange={(e) => setLiq(Number(e.target.value))}
+                disabled={locked}
+              />
+            </label>
+            <label className="dp-qedit is-no">
+              <span>Bounty (mUSDC)</span>
+              <input
+                type="number"
+                min={1}
+                max={50}
+                step={1}
+                value={bounty}
+                onChange={(e) => setBounty(Number(e.target.value))}
+                disabled={locked}
+              />
+            </label>
+            {badMoney && (
+              <small className="dp-form-err">
+                Liquidity: 10 to 500 mUSDC. Bounty: 1 to 50 mUSDC.
+              </small>
+            )}
+          </div>
+        </>
+      }
+      body={
+        <>
           {(busy || built > 0) && (
             <ol className="dp-build" aria-label="Launching">
-              {BUILD.map((b, i) => (
+              {BUILD.map((k, i) => (
                 <li
-                  key={b.k}
-                  className={i < built ? "on" : ""}
+                  key={k}
+                  className={i < built ? "on" : i === step ? "is-busy" : ""}
                   style={{ "--i": i } as CSSProperties}
                 >
                   <span className="dp-build-n">
                     {i < built ? CHECK : i + 1}
                   </span>
-                  <strong>{b.k}</strong>
-                  <span>{b.v}</span>
+                  <strong>{k}</strong>
+                  <span>
+                    {
+                      [
+                        "Written on-chain",
+                        `pm-AMM opened at ${odds}%`,
+                        `${liq} mUSDC added`,
+                        `${bounty} mUSDC funded`,
+                      ][i]
+                    }
+                  </span>
                 </li>
               ))}
             </ol>
@@ -503,19 +717,14 @@ export function CreatorRole(p: RoleProps) {
       title="Launch a market"
       lead={
         <>
-          Ask a yes/no question and set the opening odds (here{" "}
-          {Math.round(CREATOR_CASE.priceBps / 100)}% YES). <b>Only Verdict</b>{" "}
-          can settle it, not even you.
+          Ask a yes/no question about real life, say what counts as YES, and set
+          the odds and money. <b>Only Verdict</b> can settle it, not even you.
         </>
       }
       facts={[
-        ["7 days", "until trading closes", "ink"],
-        [`${CREATOR_CASE.liquidity} mUSDC`, "starting liquidity", "yes"],
-        [
-          `${CREATOR_CASE.bounty} mUSDC`,
-          "bounty for whoever settles it right",
-          "no",
-        ],
+        [closes, "until trading closes", "ink"],
+        [`${liq} mUSDC`, "liquidity, so people can trade", "yes"],
+        [`${bounty} mUSDC`, "bounty for whoever settles it right", "no"],
       ]}
       live={live}
       error={error}
@@ -535,7 +744,7 @@ export function CreatorRole(p: RoleProps) {
         </button>
       }
       result={p.result}
-      next="Trading closes in 7 days. Then someone proposes the answer: try Challenger and Juror to see what happens next."
+      next={`Trading closes in ${closes}. Then someone proposes the answer: try Challenger and Juror to see what happens next.`}
       onExit={p.onExit}
       exitLabel={p.exitLabel}
       marketLink={market && built >= 4 ? market.toBase58() : null}
@@ -641,7 +850,7 @@ export function TraderRole(p: RoleProps) {
           }[];
         }>("/api/demo/trade", { market: market.toBase58(), against: side });
         for (const t of trades) {
-          await sleep(700);
+          await sleep(2400);
           final = pct(t.yesAfter);
           push(
             <>
@@ -656,7 +865,7 @@ export function TraderRole(p: RoleProps) {
       } catch {
         /* the robot's reply is a bonus: the purchase stands */
       }
-      await sleep(700);
+      await sleep(2400);
       p.finish(
         { t: `${money(shares, 1)} ${up(side)} bought`, tone: side },
         [
@@ -682,6 +891,28 @@ export function TraderRole(p: RoleProps) {
       status={pm ? "Trading" : "Loading…"}
       question={TRADE_CASE.question}
       yes={yesNow}
+      body={
+        !p.result && (
+          <div className="dp-vote dp-vote-card">
+            <button
+              className="btn btn-lg btn-yes"
+              onClick={() => buy("yes")}
+              disabled={!pm || !!busy}
+            >
+              {busy === "yes" ? "Buying…" : `Buy YES with ${STAKE} mUSDC`}
+              <small>{yesNow}¢ a share</small>
+            </button>
+            <button
+              className="btn btn-lg btn-no"
+              onClick={() => buy("no")}
+              disabled={!pm || !!busy}
+            >
+              {busy === "no" ? "Buying…" : `Buy NO with ${STAKE} mUSDC`}
+              <small>{100 - yesNow}¢ a share</small>
+            </button>
+          </div>
+        )
+      }
       feed={feed}
       title="Bet on what happens"
       lead={
@@ -701,22 +932,11 @@ export function TraderRole(p: RoleProps) {
       live={live}
       error={error}
       action={
-        <div className="dp-vote">
-          <button
-            className="btn btn-lg btn-yes"
-            onClick={() => buy("yes")}
-            disabled={!pm || !!busy}
-          >
-            {busy === "yes" ? "Buying…" : `Buy YES with ${STAKE} mUSDC`}
-          </button>
-          <button
-            className="btn btn-lg btn-no"
-            onClick={() => buy("no")}
-            disabled={!pm || !!busy}
-          >
-            {busy === "no" ? "Buying…" : `Buy NO with ${STAKE} mUSDC`}
-          </button>
-        </div>
+        <p className="dp-hint">
+          {busy
+            ? "Your order is confirming on devnet…"
+            : "Pick YES or NO on the market card."}
+        </p>
       }
       result={p.result}
       next="When the market settles, each winning share pays 1 mUSDC."
@@ -1011,6 +1231,19 @@ export function ChallengerRole(p: RoleProps) {
     aborted ||
     (!!meta && !mine && (meta.status !== "proposed" || p.now >= deadline));
 
+  // where the case stands: 0 trading, 1 Dana's answer, 2 your move, 3 jury, 4 ruling
+  const pathAt = !meta
+    ? 0
+    : meta.status === "proposed"
+      ? 2
+      : meta.status === "disputed" && p.now < meta.disputeEndTs
+        ? 3
+        : meta.status === "disputed" || meta.status === "resolved"
+          ? meta.status === "resolved" && mine
+            ? 5
+            : 4
+          : 1;
+
   let live: ReactNode;
   let action: ReactNode;
   if (!market) {
@@ -1057,9 +1290,10 @@ export function ChallengerRole(p: RoleProps) {
   } else if (meta.status === "proposed") {
     live = (
       <>
-        Dana says SOL never traded above $1 that day.{" "}
-        <b className="is-no">False.</b> Contest within{" "}
-        <b>{clock(deadline - p.now)}</b> or her answer stands.
+        Dana says Notre-Dame stayed closed in 2024.{" "}
+        <b className="is-no">False:</b> it reopened on Dec 8, 2024. You have{" "}
+        <b>{clock(deadline - p.now)}</b> to contest, or her answer becomes final
+        and NO holders get paid.
       </>
     );
     action = (
@@ -1076,7 +1310,8 @@ export function ChallengerRole(p: RoleProps) {
       meta.status === "disputed" ? (
         p.now < meta.disputeEndTs ? (
           <>
-            The jury is voting. Ruling in{" "}
+            Your bond is in. Two robot jurors, verified humans in the real app,
+            are reading both sides and voting. Ruling in{" "}
             <b>{clock(meta.disputeEndTs - p.now)}</b>.
           </>
         ) : (
@@ -1101,8 +1336,53 @@ export function ChallengerRole(p: RoleProps) {
       question={CHALLENGE_CASE.question}
       yes={yes}
       body={
-        mine ? (
-          <div className="dp-case">
+        <div className="dp-case">
+          <ol className="dp-path" aria-label="Where this case stands">
+            {[
+              "Trading closed",
+              "Dana answers NO",
+              "You contest",
+              "Jury votes",
+              "Ruling",
+            ].map((k, i) => (
+              <li
+                key={k}
+                className={
+                  i < pathAt ? "done" : i === pathAt ? "now" : undefined
+                }
+                aria-current={i === pathAt ? "step" : undefined}
+              >
+                <span>{i < pathAt ? CHECK : i + 1}</span>
+                {k}
+              </li>
+            ))}
+          </ol>
+          {meta && (
+            <div className="dp-claims">
+              <div className="is-no">
+                <span>Robot Dana answered NO</span>
+                <p>“It was still closed for restoration all of 2024.”</p>
+              </div>
+              <div className="is-yes">
+                <span>What really happened</span>
+                <p>
+                  Notre-Dame reopened to the public on Dec 8, 2024, after the
+                  2019 fire.
+                </p>
+              </div>
+            </div>
+          )}
+          {meta && (
+            <a
+              className="dp-evidence"
+              href="https://en.wikipedia.org/wiki/Notre-Dame_de_Paris"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Check it yourself <span aria-hidden>↗</span>
+            </a>
+          )}
+          {mine && (
             <Tally
               title="Jury vote"
               rows={[
@@ -1110,15 +1390,17 @@ export function ChallengerRole(p: RoleProps) {
                 { who: "Robot juror Lou", vote: votes.lou },
               ]}
             />
-          </div>
-        ) : null
+          )}
+        </div>
       }
       feed={feed}
       title="Contest a wrong answer"
       lead={
         <>
-          Dana’s answer is wrong. <b>Stake the same bond</b> and let a jury
-          decide.
+          Trading is over, so someone must report what happened. Robot Dana
+          reported a <b>false answer</b> and staked a bond on it.{" "}
+          <b>Stake the same bond</b> to send it to a jury: if you’re right, you
+          win half her bond plus the bounty.
         </>
       }
       facts={[
@@ -1247,6 +1529,16 @@ export function JurorRole(p: RoleProps) {
     })();
   }, [meta, votes, me, p, push]);
 
+  const [wid, setWid] = useState<WidState>("idle");
+  const connectWid = async () => {
+    setWid("scan");
+    await sleep(2600);
+    setWid("ok");
+    push("You connected World ID: a verified human, one juror seat.", {
+      you: true,
+    });
+  };
+
   const vote = async (side: Side) => {
     if (!meta) return;
     setBusy(true);
@@ -1256,7 +1548,7 @@ export function JurorRole(p: RoleProps) {
       push(
         <>
           You voted {up(side)}:{" "}
-          {side === "yes" ? "Verdict was live" : "it wasn’t"}.
+          {side === "yes" ? "the ceremony was on the Seine" : "it wasn’t"}.
         </>,
         { you: true, sig },
       );
@@ -1277,17 +1569,7 @@ export function JurorRole(p: RoleProps) {
 
   let live: ReactNode;
   let action: ReactNode;
-  const badge = (
-    <div className="dp-wid is-ok">
-      {WID_OK_ICON}
-      <div>
-        <strong>Verified human · one juror seat</strong>
-        <span>
-          World ID, simulated in the demo. Registered before this market closed.
-        </span>
-      </div>
-    </div>
-  );
+  const badge = <WorldIdSeat state={wid} onConnect={connectWid} />;
   if (!meta) {
     live = p.juryMarket
       ? "Loading your case…"
@@ -1351,7 +1633,9 @@ export function JurorRole(p: RoleProps) {
     live =
       p.now < meta.disputeEndTs ? (
         <>
-          Read both claims, then vote for what really happened.{" "}
+          {wid === "ok"
+            ? "Read both claims, then vote for what really happened. "
+            : "Only verified humans can vote: connect World ID first. "}
           <b>{clock(meta.disputeEndTs - p.now)}</b> left.
         </>
       ) : (
@@ -1364,14 +1648,14 @@ export function JurorRole(p: RoleProps) {
           <button
             className="btn btn-lg btn-yes"
             onClick={() => vote("yes")}
-            disabled={busy || p.now >= meta.disputeEndTs}
+            disabled={busy || wid !== "ok" || p.now >= meta.disputeEndTs}
           >
-            YES · it was live
+            YES · on the Seine
           </button>
           <button
             className="btn btn-lg btn-no"
             onClick={() => vote("no")}
-            disabled={busy || p.now >= meta.disputeEndTs}
+            disabled={busy || wid !== "ok" || p.now >= meta.disputeEndTs}
           >
             NO · it wasn’t
           </button>
@@ -1419,20 +1703,23 @@ export function JurorRole(p: RoleProps) {
             <div className="dp-claims">
               <div className="is-no">
                 <span>Robot Dana says NO</span>
-                <p>“Verdict wasn’t on devnet before Dec 5.”</p>
+                <p>“The ceremony was held inside the Stade de France.”</p>
               </div>
               <div className="is-yes">
                 <span>Robot Eli says YES</span>
-                <p>“It was deployed on Dec 2. The explorer shows it.”</p>
+                <p>
+                  “The athletes paraded on boats down the Seine on July 26,
+                  2024.”
+                </p>
               </div>
             </div>
             <a
               className="dp-evidence"
-              href="https://explorer.solana.com/address/9RxHa1XRtmFbzRuZfdUUgisyDzkNayaqYKJXthdFJ2Po?cluster=devnet"
+              href="https://en.wikipedia.org/wiki/2024_Summer_Olympics_opening_ceremony"
               target="_blank"
               rel="noreferrer"
             >
-              Check the program on the explorer <span aria-hidden>↗</span>
+              Check the evidence <span aria-hidden>↗</span>
             </a>
             {(votes.you || meta?.status === "resolved") && (
               <Tally

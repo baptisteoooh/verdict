@@ -49,9 +49,12 @@ export function Providers({ children }: { children: ReactNode }) {
     };
   }, [demo]);
   const wallets = useMemo(() => (demoOn ? [demo] : []), [demoOn, demo]);
+  // A stable config: a new object on every render would rebuild the Connection, and every page
+  // that reacts to the connection (the demo's role stage among them) would start over.
+  const config = useMemo(() => ({ commitment: "confirmed" as const }), []);
 
   return (
-    <ConnectionProvider endpoint={endpoint} config={{ commitment: "confirmed" }}>
+    <ConnectionProvider endpoint={endpoint} config={config}>
       <WalletProvider wallets={wallets} autoConnect>
         <WalletModalProvider>
           <DemoModeContext.Provider value={setDemoOn}>

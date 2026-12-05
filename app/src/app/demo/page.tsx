@@ -38,7 +38,7 @@ import {
   type Tag,
 } from "@/components/demo/demoApi";
 import { personaKeypair, setActivePersonaId } from "@/lib/demo/personas";
-import { fundWallet, registerDemoJuror } from "@/lib/demo/onboard";
+import { fundWallet, lowSolLamports, registerDemoJuror } from "@/lib/demo/onboard";
 import { jurorPda } from "@/lib/pda";
 import { explorerAccount } from "@/lib/constants";
 import { describeError } from "@/lib/errors";
@@ -53,8 +53,8 @@ const ROLES = [
     verb: "Launch a market",
     pay: "Your question, your rules",
     does: [
-      "Write a yes/no question",
-      "Seed it with 50 mUSDC",
+      "Ask a real-life yes/no question",
+      "Set the odds, liquidity and bounty",
       "Watch robots trade on it",
     ],
   },
@@ -190,14 +190,15 @@ export default function DemoPage() {
       .getAccountInfo(jurorPda(k.publicKey))
       .then((info) => {
         if (off) return;
+        // only ever moves the visitor out of the first screens, never out of a role
         if (info) {
           setActivePersonaId("you");
           startDemo();
           setSteps(["done", "done", "done", "done"]);
-          setStage("roles");
-        } else setStage("intro");
+          setStage((st) => (st === "loading" || st === "intro" ? "roles" : st));
+        } else setStage((st) => (st === "loading" ? "intro" : st));
       })
-      .catch(() => !off && setStage("intro"));
+      .catch(() => !off && setStage((st) => (st === "loading" ? "intro" : st)));
     return () => {
       off = true;
       clearTimeout(fallback);
@@ -311,6 +312,12 @@ export default function DemoPage() {
   const send = useCallback(
     async (ixs: TransactionInstruction[]) => {
       if (!kp) throw new Error("No test wallet.");
+      // opening a market costs ~0.05 SOL of rent: top the test wallet up before it runs dry
+      const low = async () => (await connection.getBalance(kp.publicKey)) < lowSolLamports("you");
+      if (await low()) {
+        const r = await fundWallet(kp.publicKey.toBase58(), "you");
+        for (let i = 0; r.ok && i < 15 && (await low()); i++) await sleep(2000);
+      }
       const sig = await sendIxs(connection, signer(kp), ixs);
       update((s) => ({ ...s, sigs: [...s.sigs, sig].slice(-40) }));
       return sig;
@@ -327,7 +334,8 @@ export default function DemoPage() {
         recaps: s.recaps.map((r, i) => (i === n ? recap : r)),
       }));
       setResults((r) => r.map((x, i) => (i === n ? result : x)));
-      setTimeout(() => setRecapOpen(true), 1800);
+      // leave time to read the market card before the recap opens over it
+      setTimeout(() => setRecapOpen(true), 4500);
     },
     [n, update],
   );
@@ -535,9 +543,9 @@ export default function DemoPage() {
               );
             })}
           </ul>
-          {tried === 4 && (
+          {tried > 0 && (
             <button
-              className="btn btn-primary btn-lg"
+              className={`btn btn-lg ${tried === 4 ? "btn-primary" : "btn-quiet"}`}
               onClick={() => setStage("end")}
             >
               See what you did{" "}
@@ -574,34 +582,48 @@ export default function DemoPage() {
 
       {stage === "end" && kp && (
         <section className="wrap dp-end">
-          <p className="dp-kicker">That’s Verdict</p>
+          <p className="dp-kicker">What you did</p>
           <h1 className="page-title">
-            You tried all four roles: creator, trader, challenger and juror.
+            {tried === 4
+              ? "You played every side of a market that settles honestly."
+              : `You tried ${tried} of the 4 roles.`}
           </h1>
-          <ul className="dp-recap">
-            <li>Lying cost Robot Dana her bond; being right paid you.</li>
-            {balance !== null && (
-              <li>
-                Your test account holds <b>{money(balance)} mUSDC</b>; it
-                started with 1,000. Liquidity you added to a market stays there
-                until it settles.
-              </li>
+          <ol className="dp-end-roles">
+            {ROLES.map((x, i) =>
+              session.done[i] ? (
+                <li key={x.label}>
+                  <span className="dp-end-role">{x.label}</span>
+                  <strong className={`is-${session.tags[i]?.tone ?? "ink"}`}>
+                    {session.tags[i]?.t}
+                  </strong>
+                  <p>{rich(session.recaps[i]?.[i === 0 ? 0 : 2] ?? "")}</p>
+                </li>
+              ) : (
+                <li key={x.label} className="is-skipped">
+                  <span className="dp-end-role">{x.label}</span>
+                  <button type="button" className="dp-cancel" onClick={() => open(i)}>
+                    Not tried yet · try it <span aria-hidden>→</span>
+                  </button>
+                </li>
+              ),
             )}
-            <li>
-              Nobody, not even a market’s creator, can settle it another way.
-            </li>
-            <li>
-              You signed {session.sigs.length} devnet transactions.{" "}
-              <a
-                href={explorerAccount(kp.publicKey.toBase58())}
-                target="_blank"
-                rel="noreferrer"
-              >
-                See them on the explorer
-              </a>
-              .
-            </li>
-          </ul>
+          </ol>
+          <p className="dp-end-point">
+            The point: a false answer cost its author the bond, and verified humans, not the
+            market’s creator, decided what happened.
+          </p>
+          <p className="dp-end-meta">
+            {balance !== null && (
+              <>
+                Test account: <b>{money(balance)} mUSDC</b> (you started with 1,000; liquidity stays
+                in its market until it settles).{" "}
+              </>
+            )}
+            {session.sigs.length} devnet transactions signed ·{" "}
+            <a href={explorerAccount(kp.publicKey.toBase58())} target="_blank" rel="noreferrer">
+              see them on the explorer
+            </a>
+          </p>
           <div className="hero-actions">
             <Link href="/create" className="btn btn-primary btn-lg">
               Create your own market{" "}

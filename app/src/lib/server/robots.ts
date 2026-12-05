@@ -406,7 +406,8 @@ export async function juryCaseFor(
 ): Promise<PublicKey> {
   const since = Math.max(registeredTs, await robotJurorsSince(connection));
   const mine = (await robotMarkets(connection, JURY_CASE.question))
-    .filter((m) => m.endTs > since && m.status !== "resolved")
+    // round 0 only: after an aborted dispute Dana and Eli can't propose again on that market
+    .filter((m) => m.endTs > since && m.status !== "resolved" && m.round === 0)
     .filter((m) => m.status !== "disputed" || m.disputeEndTs > nowSecs() + 30)
     .sort((a, b) => a.endTs - b.endTs);
   for (const m of mine) {

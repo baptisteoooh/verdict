@@ -69,10 +69,10 @@ export function describeError(err: unknown): string {
     return "You cancelled the request in your wallet.";
   }
   if (/Attempt to debit an account but found no record of a prior credit/i.test(all)) {
-    return "This wallet has no devnet SOL for fees. Demo wallet: press “Top up” in the demo bar. Otherwise use faucet.solana.com.";
+    return "This wallet has no devnet SOL for fees. Get some at faucet.solana.com (the guided demo tops its own wallet up, a few times a month).";
   }
   if (/insufficient lamports|insufficient funds for rent/i.test(all)) {
-    return "Not enough devnet SOL to pay fees and rent. Demo wallet: press “Top up” in the demo bar. Otherwise use faucet.solana.com.";
+    return "Not enough devnet SOL to pay fees and rent. Get some at faucet.solana.com (the guided demo tops its own wallet up, a few times a month).";
   }
 
   const hex = all.match(/custom program error: 0x([0-9a-fA-F]+)/);
@@ -81,7 +81,7 @@ export function describeError(err: unknown): string {
 
   if (code !== null) {
     if (program === "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" || (code === 1 && !program)) {
-      if (code === 1) return "Not enough mUSDC. Use “Get test mUSDC” in the header, or “Top up” in the demo bar.";
+      if (code === 1) return "Not enough mUSDC. Use “Get test mUSDC” in the header.";
     }
     if (program === VERDICT_PROGRAM_ID.toBase58() || (!program && VERDICT_ERRORS.has(code))) {
       const e = VERDICT_ERRORS.get(code);
@@ -90,7 +90,7 @@ export function describeError(err: unknown): string {
     const acct = all.match(/caused by account: (\w+)/)?.[1];
     if (code === 3012 && acct && /juror$/i.test(acct)) return NOT_A_JUROR;
     if (code === 3012 && acct && /collateral|_token$/.test(acct)) {
-      return "You have no mUSDC account yet. Use “Get test mUSDC” in the header, or “Top up” in the demo bar.";
+      return "You have no mUSDC account yet. Use “Get test mUSDC” in the header.";
     }
     if (ANCHOR_FRAMEWORK[code]) return acct ? `${ANCHOR_FRAMEWORK[code]} (${acct})` : ANCHOR_FRAMEWORK[code];
     if (program === PM_AMM_PROGRAM_ID.toBase58() || !program) {

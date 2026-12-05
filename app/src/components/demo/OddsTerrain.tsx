@@ -10,7 +10,7 @@ const alpha = (c: string, a: number) => {
 };
 
 /**
- * The band above the demo: a wireframe landscape of odds rolling toward the viewer, drawn on a 2D
+ * The band above the demo: a wireframe landscape of odds drifting slowly sideways, drawn on a 2D
  * canvas with a hand-rolled perspective (no 3D library). YES rows in green, every third in
  * terracotta. Bleeds to the viewport edges, pauses off screen, holds a still frame for reduced
  * motion.
@@ -68,32 +68,33 @@ export function OddsTerrain() {
     let colors = read();
     let frame = 0;
 
-    /* ---------- terrain: a wireframe surface of odds ---------- */
+    /* ---------- terrain: a wireframe surface of odds, drifting sideways ---------- */
     const COLS = 64;
     const ROWS = 14;
+    const DRIFT = 0.35; // columns per second, right to left
     const drawTerrain = (t: number) => {
       const horizon = -h * 0.06;
       const camX = pointer.x * 40;
       const height = (gx: number, gz: number) =>
-        Math.sin(gx * 0.21 + t * 0.35 + gz * 0.5) * 0.55 +
-        Math.sin(gx * 0.07 - t * 0.18 + gz * 0.23) * 0.9 +
-        Math.sin(gx * 0.5 + gz * 0.9 - t * 0.6) * 0.18;
-      // z runs 1 (far) → ROWS (near); the rows scroll toward the viewer
-      const scroll = (t * 0.45) % 1;
-      const project = (gx: number, z: number, y: number) => {
+        Math.sin(gx * 0.21 + t * 0.12 + gz * 0.5) * 0.55 +
+        Math.sin(gx * 0.07 - t * 0.06 + gz * 0.23) * 0.9 +
+        Math.sin(gx * 0.5 + gz * 0.9 - t * 0.2) * 0.18;
+      // the surface slides sideways: column c on screen samples the terrain at c + base
+      const off = t * DRIFT;
+      const base = Math.floor(off);
+      const frac = off - base;
+      const project = (c: number, z: number, y: number) => {
         const depth = 1 + (ROWS - z) * 0.55; // larger = farther
-        const sx = w / 2 + ((gx - COLS / 2) * (w / COLS) * 1.6 - camX) / depth;
+        const sx = w / 2 + ((c - frac - COLS / 2) * (w / COLS) * 1.6 - camX) / depth;
         const sy = horizon + (h * 1.3) / depth - (y * 30) / depth;
         return [sx, sy, depth] as const;
       };
       ctx.lineWidth = 1;
       for (let r = 0; r <= ROWS; r++) {
-        const z = r + scroll;
-        const gz = r - Math.floor(t * 0.45);
         ctx.beginPath();
         let depth = 1;
-        for (let c = 0; c <= COLS; c++) {
-          const [sx, sy, d] = project(c, z, height(c, gz));
+        for (let c = 0; c <= COLS + 1; c++) {
+          const [sx, sy, d] = project(c, r, height(c + base, r));
           depth = d;
           if (c === 0) ctx.moveTo(sx, sy);
           else ctx.lineTo(sx, sy);
@@ -106,13 +107,12 @@ export function OddsTerrain() {
         );
         ctx.stroke();
       }
-      // columns, faint, to make it a mesh
-      for (let c = 0; c <= COLS; c += 2) {
+      // columns, faint, to make it a mesh; they travel with the surface
+      for (let c = 0; c <= COLS + 1; c++) {
+        if ((c + base) % 2 !== 0) continue;
         ctx.beginPath();
         for (let r = 0; r <= ROWS; r++) {
-          const z = r + scroll;
-          const gz = r - Math.floor(t * 0.45);
-          const [sx, sy] = project(c, z, height(c, gz));
+          const [sx, sy] = project(c, r, height(c + base, r));
           if (r === 0) ctx.moveTo(sx, sy);
           else ctx.lineTo(sx, sy);
         }
