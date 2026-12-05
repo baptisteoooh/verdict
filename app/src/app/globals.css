@@ -5855,3 +5855,34 @@ body:has(.dp) .guide {
     margin-top: 0;
   }
 }
+
+/* role picker: the card grows a little on hover instead of a dark outline; round bullets */
+.dp-roles-grid button {
+  transition:
+    transform 0.35s var(--ease-soft),
+    background-color 0.3s var(--ease-soft),
+    box-shadow 0.35s var(--ease-soft);
+}
+.dp-roles-grid button:hover:not(:disabled),
+.dp-roles-grid button:focus-visible {
+  border-color: var(--line-2);
+  transform: scale(1.03);
+  box-shadow: 0 30px 50px -30px rgb(22 32 28 / 0.4);
+}
+.dp-roles-grid button:focus-visible {
+  outline: 2px solid var(--yes);
+  outline-offset: 3px;
+}
+.dp-role-does li::before {
+  left: 4px;
+  top: 0.5em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dp-roles-grid button:hover:not(:disabled),
+  .dp-roles-grid button:focus-visible {
+    transform: none;
+  }
+}
