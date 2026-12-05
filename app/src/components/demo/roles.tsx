@@ -427,9 +427,9 @@ export function CreatorRole(p: RoleProps) {
       p.finish(
         { t: "Market launched", tone: "ink" },
         [
-          `You launched a market with **${CREATOR_CASE.liquidity} mUSDC** of liquidity.`,
-          `Robots traded on it: YES went **${start}% → ${last}%**.`,
-          `Trading closes in **7 days**; then only Verdict can settle it.`,
+          `You put in **${CREATOR_CASE.liquidity + CREATOR_CASE.bounty} mUSDC**: ${CREATOR_CASE.liquidity} of liquidity so people can trade, and a ${CREATOR_CASE.bounty} mUSDC bounty for whoever settles it right.`,
+          `You set the opening odds at **${start}%**; robots traded: YES went **${start}% → ${last}%**.`,
+          `Trading closes in **7 days**; then only Verdict can settle it. Demo markets stay out of the public list.`,
         ],
         "Your market is live and trading.",
       );
@@ -503,14 +503,19 @@ export function CreatorRole(p: RoleProps) {
       title="Launch a market"
       lead={
         <>
-          Ask a yes/no question. <b>Only Verdict</b> can settle it, not even
-          you.
+          Ask a yes/no question and set the opening odds (here{" "}
+          {Math.round(CREATOR_CASE.priceBps / 100)}% YES). <b>Only Verdict</b>{" "}
+          can settle it, not even you.
         </>
       }
       facts={[
         ["7 days", "until trading closes", "ink"],
         [`${CREATOR_CASE.liquidity} mUSDC`, "starting liquidity", "yes"],
-        [`${CREATOR_CASE.bounty} mUSDC`, "bounty for the resolver", "no"],
+        [
+          `${CREATOR_CASE.bounty} mUSDC`,
+          "bounty for whoever settles it right",
+          "no",
+        ],
       ]}
       live={live}
       error={error}
