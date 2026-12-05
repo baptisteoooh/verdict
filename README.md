@@ -59,14 +59,6 @@ where someone has to judge what happened.
 
 Lying costs money and telling the truth pays.
 
-### Security budget (honest numbers)
-
-A liar risks one bond. With a cap of 1,000 mUSDC and a probability *p* of being caught, lying pays only
-when the position at stake exceeds `1,000 · p / (1 − p)` — about 9,000 mUSDC at *p* = 0.9. Verdict is
-therefore built for the **long tail of small, subjective markets** that no oracle covers today, not for
-million-dollar markets. Scaling it up is the roadmap: commit–reveal votes (no herding), juror staking
-with slashing, randomly drawn panels, appeals with escalating bonds and larger juries.
-
 ### Why not just UMA / token voting?
 
 Token-weighted voting lets the largest holders decide, and voters can hold positions in the markets they
