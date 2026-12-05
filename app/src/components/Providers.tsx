@@ -9,7 +9,7 @@ import { DEMO_WALLET_NAME, DemoWalletAdapter } from "@/lib/demo/DemoWalletAdapte
 
 const DemoModeContext = createContext<(on: boolean) => void>(() => {});
 
-/** Starts the in-browser demo wallets; they are never offered in the "Select Wallet" list. */
+/** Starts the in-browser demo wallet; it is never offered in the "Select Wallet" list. */
 export function useStartDemo() {
   const setDemo = useContext(DemoModeContext);
   const { select } = useWallet();
@@ -35,7 +35,7 @@ export function Providers({ children }: { children: ReactNode }) {
     [],
   );
   // Phantom, Solflare, Backpack… are discovered through Wallet Standard. The demo wallet
-  // (in-browser devnet keypairs, one per persona) joins the list only while the demo runs,
+  // (an in-browser devnet keypair used by the guided demo) joins the list only while the demo runs,
   // so connecting a real wallet can't start it by mistake.
   const demo = useMemo(() => new DemoWalletAdapter(), []);
   const [demoOn, setDemoOn] = useState(false);

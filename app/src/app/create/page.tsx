@@ -59,10 +59,10 @@ export default function CreatePage() {
   if (bal && publicKey && solNeeded !== null && bal.sol < solNeeded)
     problems.push(
       `Creating a market needs about ${solNeeded.toFixed(3)} devnet SOL for rent; this wallet has ${bal.sol.toFixed(3)}. ` +
-        "Demo wallet: press “Top up” in the demo bar. Otherwise use faucet.solana.com.",
+        "Get free devnet SOL at faucet.solana.com.",
     );
   if (musdcHuman !== null && seedAmount > musdcHuman)
-    problems.push("You don't have enough mUSDC for that seed. Use “Get test mUSDC” in the header (demo wallets: “Top up” in the demo bar).");
+    problems.push("You don't have enough mUSDC for that seed. Use “Get test mUSDC” in the header.");
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();

@@ -180,7 +180,7 @@ export default function HowItWorks() {
 
       <section className="home-section home-end">
         <div className="wrap">
-          <p className="home-statement reveal">Try it with six demo wallets. Nothing to install.</p>
+          <p className="home-statement reveal">Play every role in your browser, with test money. Nothing to install.</p>
           <HeroActions />
         </div>
       </section>

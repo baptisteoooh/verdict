@@ -80,7 +80,7 @@ function JurorGate({ demo, verb = "propose or challenge" }: { demo: boolean; ver
       </Link>
       {demo && (
         <p className="small muted" style={{ margin: "8px 0 0" }}>
-          Demo mode: World ID verification simulated. Demo wallets are registered automatically once funded.
+          Demo wallet: World ID is simulated. The guided demo registers it when you start.
         </p>
       )}
     </div>
