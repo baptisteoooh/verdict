@@ -44,6 +44,13 @@ interface WorldResult {
   responses?: WorldResponseItem[];
 }
 
+/**
+ * Only an Orb-verified human gets a juror seat: "orb" (v3 legacy proofs) or "proof_of_human"
+ * (v4, issued after an Orb check). Device, document, passport or selfie credentials are refused,
+ * since anyone could collect several of those.
+ */
+const ORB_CREDENTIALS = new Set(["orb", "proof_of_human"]);
+
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
 
 /** A field element (0x-hex or decimal) as 32 bytes big-endian. */
@@ -135,6 +142,9 @@ export async function POST(req: Request) {
       return fail("Missing World ID proof.");
     }
     if (result.action !== ACTION) return fail("The proof was made for a different action.");
+    if (typeof item.identifier !== "string" || !ORB_CREDENTIALS.has(item.identifier)) {
+      return fail("A juror seat needs an Orb-verified World ID. Verify at an Orb, then try again.");
+    }
     // The proof must commit to this wallet, so it can't be replayed for another one.
     if (typeof item.signal_hash !== "string" || !sameField(item.signal_hash, hashSignal(wallet.toBase58()))) {
       return fail("The World ID proof is not bound to this wallet. Verify again with this wallet connected.");

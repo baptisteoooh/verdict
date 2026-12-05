@@ -83,6 +83,15 @@ const PACE_DEADLINE_MS = 8_000;
 const UPSTREAM_TIMEOUT_MS = 20_000;
 /** Per client IP, per instance: batch entries per minute (cache hits included). */
 const PER_IP = { name: "rpc-ip", max: 1200, windowMs: 60_000 };
+/**
+ * Per client IP, per instance: entries that actually reach the upstream (cache misses, batches,
+ * sends) per minute. A quarter of the global budget, so one client can't starve everyone else.
+ */
+const PER_IP_UPSTREAM = {
+  name: "rpc-ip-up",
+  max: Math.floor(((MAX_PER_WINDOW * 60_000) / WINDOW_MS) / 4),
+  windowMs: 60_000,
+};
 
 const cache = new Map<string, { at: number; ttl: number; payload: object }>();
 const inflight = new Map<string, Promise<UpstreamReply>>();
@@ -91,6 +100,7 @@ const sent: { at: number; method: string }[] = [];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 class PaceTimeout extends Error {}
+class ClientOverBudget extends Error {}
 class UpstreamFailure extends Error {}
 
 /** Wait for room for every entry under the global and per-method budgets; throws after the deadline. */
@@ -198,6 +208,7 @@ function shapeEntry(entry: unknown, id: RpcId): object {
 }
 
 function failure(e: unknown, id: RpcId) {
+  if (e instanceof ClientOverBudget) return jsonReply(rpcError(id, -32005, "Too many requests"), 429);
   if (e instanceof PaceTimeout) return jsonReply(rpcError(id, -32005, "RPC proxy is busy, retry shortly"), 503);
   console.error("rpc proxy:", redact(e));
   return jsonReply(rpcError(id, -32603, "RPC upstream error"), 502);
@@ -236,6 +247,13 @@ export async function POST(req: Request) {
     return jsonReply(rpcError(isBatch ? null : safeId(entries[0].id), -32005, "Too many requests"), 429);
   }
 
+  const ip = clientIp(req);
+  /** Upstream call charged to this client's share of the budget. */
+  const relay = (payload: string, ms: string[]) => {
+    if (!takeLocal(PER_IP_UPSTREAM, ip, ms.length)) throw new ClientOverBudget();
+    return upstream(payload, ms);
+  };
+
   const methods = entries.map((e) => e.method as string);
   const ids = entries.map((e) => safeId(e.id));
   // Re-serialize only the JSON-RPC fields (upstream ids are indexes), so nothing else reaches the upstream.
@@ -249,7 +267,7 @@ export async function POST(req: Request) {
   // ---- batch: paced passthrough, no cache
   if (isBatch) {
     try {
-      const { json } = await upstream(JSON.stringify(clean), methods);
+      const { json } = await relay(JSON.stringify(clean), methods);
       if (!Array.isArray(json)) throw new UpstreamFailure("upstream batch reply is not an array");
       const byId = new Map<unknown, unknown>();
       for (const item of json) if (item && typeof item === "object") byId.set((item as { id?: unknown }).id, item);
@@ -266,7 +284,7 @@ export async function POST(req: Request) {
   const ttl = CACHE_TTL_MS[method];
   try {
     if (!ttl) {
-      const { json } = await upstream(JSON.stringify(single), methods);
+      const { json } = await relay(JSON.stringify(single), methods);
       return jsonReply(shapeEntry(json, id));
     }
 
@@ -276,7 +294,7 @@ export async function POST(req: Request) {
 
     let p = inflight.get(key);
     if (!p) {
-      p = upstream(JSON.stringify(single), methods);
+      p = relay(JSON.stringify(single), methods);
       inflight.set(key, p);
       p.finally(() => inflight.delete(key)).catch(() => {});
     }
