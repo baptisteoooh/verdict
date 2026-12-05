@@ -181,6 +181,11 @@ export default function DemoPage() {
     setKp(k);
     setSession(loadSession());
     let off = false;
+    // devnet can be slow: never leave the visitor in front of a disabled button
+    const fallback = setTimeout(
+      () => !off && setStage((st) => (st === "loading" ? "intro" : st)),
+      8000,
+    );
     connection
       .getAccountInfo(jurorPda(k.publicKey))
       .then((info) => {
@@ -195,6 +200,7 @@ export default function DemoPage() {
       .catch(() => !off && setStage("intro"));
     return () => {
       off = true;
+      clearTimeout(fallback);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connection]);
@@ -434,11 +440,13 @@ export default function DemoPage() {
               onClick={setup}
               disabled={stage !== "intro" && !setupError}
             >
-              {stage === "setup" && !setupError
-                ? "Getting ready…"
-                : setupError
-                  ? "Try again"
-                  : "Start"}{" "}
+              {stage === "loading"
+                ? "Connecting to devnet…"
+                : stage === "setup" && !setupError
+                  ? "Getting ready…"
+                  : setupError
+                    ? "Try again"
+                    : "Start"}{" "}
               <span className="btn-arrow" aria-hidden="true">
                 →
               </span>

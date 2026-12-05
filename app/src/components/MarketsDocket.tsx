@@ -6,7 +6,7 @@ import { useNow } from "@/hooks/useClock";
 import { PHASE_INFO, needsAction, phaseDeadline, phaseOf, phaseRank, sideLabel, type Phase } from "@/lib/phase";
 import type { CSSProperties } from "react";
 import { Skeleton } from "./ui";
-import { fmtCents, fmtDuration, fmtUsdc } from "@/lib/format";
+import { fmtCents, fmtDuration, fmtUsdc, toNum } from "@/lib/format";
 import { describeError } from "@/lib/errors";
 import { isListed } from "@/lib/listing";
 
@@ -166,7 +166,10 @@ export function MarketsDocket() {
                     ) : meta.status !== "open" && meta.status !== "resolved" ? (
                       <span>Bond {fmtUsdc(meta.bondAmount, 0)} mUSDC</span>
                     ) : null}
-                    <span>Bounty {fmtUsdc(meta.bounty, 0)} mUSDC</span>
+                    <span>
+                      Bounty {fmtUsdc(meta.bounty, toNum(meta.bounty) < 1 ? 2 : 0)} mUSDC
+                      {meta.status !== "resolved" && " + fees"}
+                    </span>
                     {pm && !pm.hasLiquidity && meta.status === "open" && <span>No liquidity yet</span>}
                   </div>
                 </Link>

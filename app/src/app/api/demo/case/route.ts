@@ -17,6 +17,12 @@ export const dynamic = "force-dynamic";
 
 const PER_IP: Limit = { name: "demo-case-ip", max: 30, windowMs: 10 * 60_000 };
 /** Each new case market costs the demo ~0.045 devnet SOL: cap them globally. */
+/** Kept far under CASES_HOUR so one visitor can't use up the demo for everyone. */
+const IP_CASES_HOUR: Limit = {
+  name: "demo-case-ip-hour",
+  max: 8,
+  windowMs: 60 * 60_000,
+};
 const CASES_HOUR: Limit = {
   name: "demo-case-hour",
   max: 40,
@@ -50,6 +56,11 @@ export async function POST(req: Request) {
         market: (await tradeCase(connection)).toBase58(),
       });
 
+    if (!(await take(IP_CASES_HOUR, clientIp(req))).ok)
+      return fail(
+        "You’ve opened a lot of demo cases this hour. Try again a bit later.",
+        429,
+      );
     if (!(await take(CASES_HOUR, "all")).ok)
       return fail("The demo is busy. Try again in a few minutes.", 429);
     if (kind === "challenge") {

@@ -23,7 +23,7 @@ export default function Home() {
       <section className="home-band">
         <div className="wrap">
           <p className="home-statement reveal">
-            On pm-AMM, whoever runs a market decides its outcome alone. Verdict turns that outcome into a claim anyone can
+            On most prediction markets, pm-AMM included, whoever runs a market decides its outcome alone. Verdict turns that outcome into a claim anyone can
             challenge.
           </p>
         </div>
@@ -71,19 +71,19 @@ export default function Home() {
           <dl className="home-figs">
             <div className="reveal">
               <dt>1%</dt>
-              <dd>of every trade goes to the market’s bounty.</dd>
+              <dd>of every trade (half of the 2% fee) goes to the market’s bounty.</dd>
             </div>
             <div className="reveal">
               <dt>
-                <CountUp to={1000} /> <small>mUSDC</small>
+                <CountUp to={10} /> <small>mUSDC</small>
               </dt>
-              <dd>Maximum bond on devnet: 1% of the pool, never under 10.</dd>
+              <dd>Smallest bond. It grows with the pool (1%), up to 1,000 on devnet.</dd>
             </div>
             <div className="reveal">
               <dt>
                 1 <small>seat</small>
               </dt>
-              <dd>per verified human. World ID blocks a second wallet.</dd>
+              <dd>per verified human. World ID blocks a second wallet (simulated in the browser demo).</dd>
             </div>
           </dl>
         </div>

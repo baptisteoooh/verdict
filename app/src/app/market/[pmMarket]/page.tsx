@@ -105,9 +105,12 @@ export default function MarketPage() {
           {meta.minVotes} votes, up to {meta.maxExtensions} extension{meta.maxExtensions === 1 ? "" : "s"}
         </dd>
         <dt>Challenge window</dt>
-        <dd className="num">{Math.round(meta.livenessSecs / 60)} min</dd>
+        <dd className="num">
+          {fmtDuration(meta.livenessSecs)}
+          <span className="faint"> · short for the devnet demo; a live market would allow days</span>
+        </dd>
         <dt>Jury vote</dt>
-        <dd className="num">{Math.round(meta.voteSecs / 60)} min</dd>
+        <dd className="num">{fmtDuration(meta.voteSecs)}</dd>
         <dt>Created by</dt>
         <dd>
           <a href={explorerAccount(meta.creator.toBase58())} target="_blank" rel="noreferrer">

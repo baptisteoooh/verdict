@@ -4722,7 +4722,7 @@ body:has(.dp) .guide {
 .dp-steps li:nth-child(n) {
   --c: var(--yes);
   transform: none;
-  opacity: 0.7;
+  opacity: 0.85;
 }
 .dp-steps li.on {
   opacity: 1;
@@ -5192,4 +5192,12 @@ body:has(.dp) .guide {
   .dp-build li.on .dp-build-n {
     animation: none;
   }
+}
+
+/* the intro's Start button needs air under the setup steps; step notes stay readable */
+.dp-intro .hero-actions {
+  margin-top: 28px;
+}
+.dp-steps li span {
+  color: var(--text-2, var(--text));
 }

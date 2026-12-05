@@ -26,6 +26,8 @@ const MAX_PROOF_BYTES = 512;
 const PER_IP: Limit = { name: "juror-ip", max: 30, windowMs: 10 * 60_000 };
 /** Dev-mode registrations have no proof of personhood behind them: keep them scarce. */
 const MOCK_GLOBAL: Limit = { name: "juror-mock", max: 60, windowMs: 60 * 60_000 };
+/** Far under MOCK_GLOBAL, so one visitor can't use up the demo's registrations for everyone. */
+const MOCK_IP: Limit = { name: "juror-mock-ip", max: 4, windowMs: 60 * 60_000 };
 
 interface WorldResponseItem {
   identifier?: string;
@@ -115,6 +117,9 @@ export async function POST(req: Request) {
   let mockTicket: Awaited<ReturnType<typeof take>> | null = null;
   if (mock) {
     if (!isWorldIdMock()) return fail("Dev-mode verification is disabled on this server.", 403);
+    if (!(await take(MOCK_IP, clientIp(req))).ok) {
+      return fail("Too many demo registrations from this connection. Try again in an hour.", 429);
+    }
     mockTicket = await take(MOCK_GLOBAL, "all");
     if (!mockTicket.ok) {
       return fail("Dev-mode registrations hit their hourly limit. Try again later or verify with World ID.", 429);

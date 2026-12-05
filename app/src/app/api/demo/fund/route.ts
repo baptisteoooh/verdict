@@ -47,17 +47,33 @@ const GLOBAL_SOL_HOUR: Limit = {
   name: "fund-sol-hour",
   max: 100,
   windowMs: 60 * 60_000,
-}; // ≤ 1 SOL / hour of 0.01 grants
+}; // grants, any tier: see the SOL ceiling below
 const GLOBAL_SOL_DAY: Limit = {
   name: "fund-sol-day",
   max: 300,
   windowMs: 24 * 60 * 60_000,
-}; // ≤ 3 SOL / day of 0.01 grants
+};
 const GLOBAL_CREATOR_HOUR: Limit = {
   name: "fund-creator-hour",
   max: 10,
   windowMs: 60 * 60_000,
 }; // ≤ 0.8 SOL / hour
+const GLOBAL_CREATOR_DAY: Limit = {
+  name: "fund-creator-day",
+  max: 30,
+  windowMs: 24 * 60 * 60_000,
+};
+/**
+ * SOL grants per visitor IP. Kept well under the global caps so one visitor can't use them up
+ * and take the demo offline for everyone (a full demo session needs one or two grants).
+ * SOL ceiling per instance: ≤ 10 × 0.08 + 90 × 0.01 = 1.7 SOL / hour, and
+ * ≤ 30 × 0.08 + 270 × 0.01 = 5.1 SOL / day.
+ */
+const IP_SOL_HOUR: Limit = {
+  name: "fund-sol-ip",
+  max: 4,
+  windowMs: 60 * 60_000,
+};
 /** Lifetime SOL grants per wallet (30-day window ≈ the life of a demo persona). */
 const WALLET_SOL_LIFETIME: Limit = {
   name: "fund-sol-wallet",
@@ -147,8 +163,12 @@ export async function POST(req: Request) {
       [GLOBAL_SOL_HOUR, "all"],
       [GLOBAL_SOL_DAY, "all"],
       [WALLET_SOL_LIFETIME, key],
+      [IP_SOL_HOUR, clientIp(req)],
       ...(tierName === "creator"
-        ? ([[GLOBAL_CREATOR_HOUR, "all"]] as [Limit, string][])
+        ? ([
+            [GLOBAL_CREATOR_HOUR, "all"],
+            [GLOBAL_CREATOR_DAY, "all"],
+          ] as [Limit, string][])
         : []),
     ]);
     if (!slot.ok) {

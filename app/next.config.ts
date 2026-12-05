@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // let the dev server answer on 127.0.0.1 too (it only trusts localhost by default)
+  allowedDevOrigins: ["127.0.0.1"],
   async headers() {
     return [
       {

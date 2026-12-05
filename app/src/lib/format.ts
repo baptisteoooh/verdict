@@ -50,13 +50,16 @@ export function fmtDuration(totalSecs: number): string {
   return `${sec}s`;
 }
 
+/** Always in UTC, labelled: market questions are written in UTC, so local times read as wrong. */
 export function fmtDate(unixSecs: number): string {
-  return new Date(unixSecs * 1000).toLocaleString("en-GB", {
+  const d = new Date(unixSecs * 1000).toLocaleString("en-GB", {
     day: "numeric",
     month: "short",
     hour: "2-digit",
     minute: "2-digit",
+    timeZone: "UTC",
   });
+  return `${d} UTC`;
 }
 
 export function utf8Len(s: string): number {

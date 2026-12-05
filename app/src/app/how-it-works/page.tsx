@@ -35,7 +35,7 @@ export default function HowItWorks() {
               <span className="home-n">01</span>
               <strong>Trade</strong>
               <p>
-                Anyone buys YES or NO on the pm-AMM until trading closes. <b>1%</b> of every trade goes to the market’s
+                Anyone buys YES or NO on the pm-AMM until trading closes. <b>1%</b> of every trade (half of the 2% fee) goes to the market’s
                 bounty.
               </p>
             </li>
@@ -132,8 +132,9 @@ export default function HowItWorks() {
             <li className="reveal">
               <strong>Security budget.</strong>
               <p>
-                A liar risks one bond. With the 1,000 mUSDC cap and a 90% chance of being caught, lying only pays on
-                positions above about 9,000 mUSDC. Verdict is built for the long tail of small, subjective markets.
+                A liar risks one bond: 1% of the pool, from 10 up to 1,000 mUSDC on devnet. If a lie gets caught 9 times out
+                of 10 (an assumption, not a measurement), it only pays on a position worth more than about 9 bonds: 9,000
+                mUSDC at the cap. Verdict is built for the long tail of small, subjective markets.
               </p>
             </li>
           </ul>
