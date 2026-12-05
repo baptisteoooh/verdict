@@ -2024,6 +2024,29 @@ a.case-row:hover {
 .home-lede a {
   color: var(--text);
 }
+/* real-life questions: what only people can settle */
+.home-asks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.home-asks li {
+  display: grid;
+  gap: 6px;
+  padding: 22px 0;
+  border-top: 1px solid var(--line-2);
+  font-size: clamp(19px, 1.6vw, 24px);
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+}
+.home-asks li:last-child {
+  border-bottom: 1px solid var(--line-2);
+}
+.home-asks span {
+  font-size: 14px;
+  letter-spacing: 0;
+  color: var(--text-2);
+}
 .home b {
   font-weight: 600;
   color: var(--text);

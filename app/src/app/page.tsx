@@ -4,6 +4,14 @@ import { HeroActions } from "@/components/home/HeroActions";
 import { HeroRibbons } from "@/components/home/HeroRibbons";
 import { CountUp } from "@/components/home/CountUp";
 
+/** Real-life questions no price feed can answer: what Verdict is for. */
+const ASKS: [string, string][] = [
+  ["Culture", "Did Notre-Dame de Paris reopen to the public in 2024?"],
+  ["Sport", "Did the Paris 2024 Olympics open with a ceremony on the Seine?"],
+  ["City", "Will the Eiffel Tower close for a day before Dec 31, 2026?"],
+  ["Product", "Will the new app version ship before Friday?"],
+];
+
 const SHOWCASE = "/market/GW2QnCHLgYahZ4Y1zF867SgfrpocLDDBH7WWfhur2a7e";
 
 export default function Home() {
@@ -26,6 +34,26 @@ export default function Home() {
             On most prediction markets, pm-AMM included, whoever runs a market decides its outcome alone. Verdict turns that outcome into a claim anyone can
             challenge.
           </p>
+        </div>
+      </section>
+
+      <section className="home-section home-tint">
+        <div className="wrap home-split">
+          <div className="reveal">
+            <h2 className="home-h">Prices have oracles. Everything else needs people.</h2>
+            <p className="home-lede">
+              A price feed like Pyth can settle “Will SOL close above $200?”. It can’t tell whether a cathedral reopened or a
+              ceremony took place on a river. <b>Pyth settles price questions. Verdict settles everything else.</b>
+            </p>
+          </div>
+          <ul className="home-asks">
+            {ASKS.map(([k, q]) => (
+              <li key={q} className="reveal">
+                <span>{k}</span>
+                {q}
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
 
