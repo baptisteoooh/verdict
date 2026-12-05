@@ -1291,9 +1291,11 @@ export function ChallengerRole(p: RoleProps) {
     live = (
       <>
         Dana says Notre-Dame stayed closed in 2024.{" "}
-        <b className="is-no">False:</b> it reopened on Dec 8, 2024. You have{" "}
-        <b>{clock(deadline - p.now)}</b> to contest, or her answer becomes final
-        and NO holders get paid.
+        <b className="is-no">False:</b> it reopened on Dec 8, 2024. If nobody
+        contests in time, her answer becomes final and NO holders get paid.
+        <span className="dp-countdown">
+          Time left to contest <b>{clock(deadline - p.now)}</b>
+        </span>
       </>
     );
     action = (
