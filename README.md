@@ -1,5 +1,8 @@
 # Verdict — bonded disputes and a human jury for pm-AMM markets
 
+**Live on Solana devnet: [verdict-zeta-six.vercel.app](https://verdict-zeta-six.vercel.app)** ·
+[guided demo](https://verdict-zeta-six.vercel.app/demo) (no wallet needed: play every role with test money)
+
 > *"The resolution authority picks the winning outcome. There is no oracle, timelock or dispute
 > process yet."* — [PREDICT pm-AMM, §7 Limitations](https://predict-pm-amm.dev/)
 
