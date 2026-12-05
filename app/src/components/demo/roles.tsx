@@ -48,7 +48,6 @@ import {
 import {
   clock,
   money,
-  musdcBalance,
   post,
   robotKeys,
   sleep,
@@ -656,7 +655,7 @@ export function TraderRole(p: RoleProps) {
           `You got **${money(shares, 1)} ${up(side)}**: your buy moved YES ${before}% → ${mid}%.`,
           `If ${up(side)} wins, you get **${money(shares)} mUSDC**.`,
         ],
-        `${up(side)} wins: +${money(shares)} mUSDC. ${up(side === "yes" ? "no" : "yes")} wins: you lose ${STAKE} mUSDC.`,
+        `${up(side)} wins: you get ${money(shares)} mUSDC (+${money(shares - STAKE)}). ${up(side === "yes" ? "no" : "yes")} wins: you lose ${STAKE} mUSDC.`,
       );
     } catch (e) {
       setError(describeError(e));
@@ -699,14 +698,14 @@ export function TraderRole(p: RoleProps) {
             onClick={() => buy("yes")}
             disabled={!pm || !!busy}
           >
-            {busy === "yes" ? "Buying…" : `Buy YES · ${yesNow}¢`}
+            {busy === "yes" ? "Buying…" : `Buy YES with ${STAKE} mUSDC`}
           </button>
           <button
             className="btn btn-lg btn-no"
             onClick={() => buy("no")}
             disabled={!pm || !!busy}
           >
-            {busy === "no" ? "Buying…" : `Buy NO · ${100 - yesNow}¢`}
+            {busy === "no" ? "Buying…" : `Buy NO with ${STAKE} mUSDC`}
           </button>
         </div>
       }
@@ -813,7 +812,23 @@ function useRobots(
   );
 }
 
-const KEY_B0 = (m: string) => `verdict:demo:b0:${m}`;
+/** The case you contested, so leaving the role (or a reload) brings you back to it. */
+const KEY_CHALLENGE = (wallet: string) => `verdict:demo:challenge:${wallet}`;
+const stored = (k: string) => {
+  try {
+    return window.localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+};
+const store = (k: string, v: string | null) => {
+  try {
+    if (v === null) window.localStorage.removeItem(k);
+    else window.localStorage.setItem(k, v);
+  } catch {
+    /* private mode */
+  }
+};
 
 /* -------------------------------------------------------------- challenger */
 
@@ -836,6 +851,18 @@ export function ChallengerRole(p: RoleProps) {
     claiming.current = true;
     setError(null);
     try {
+      // a case you already contested and whose ruling you haven't seen: go back to it
+      const kept = stored(KEY_CHALLENGE(me.toBase58()));
+      if (kept) {
+        const pm = new PublicKey(kept);
+        const m = await fetchMetaByPmMarket(p.connection, pm).catch(() => null);
+        if (m && m.challenger.equals(me) && m.round === 0 && !p.result) {
+          setReadyAt(null);
+          setMarket(pm);
+          return;
+        }
+        store(KEY_CHALLENGE(me.toBase58()), null);
+      }
       const r = await post<{ market: string; readyAt: number | null }>(
         "/api/demo/case",
         { kind: "challenge" },
@@ -847,6 +874,7 @@ export function ChallengerRole(p: RoleProps) {
     } finally {
       claiming.current = false;
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -909,15 +937,10 @@ export function ChallengerRole(p: RoleProps) {
     void (async () => {
       const bond = meta.bondAmount.toNumber() / 1e6;
       const won = meta.finalOutcome === "yes";
-      const b0 = Number(
-        window.sessionStorage.getItem(KEY_B0(meta.pmMarket.toBase58())) ?? NaN,
-      );
-      const bal = await musdcBalance(p.connection, me);
-      const gain = Number.isFinite(b0)
-        ? bal - b0
-        : won
-          ? bond / 2 + meta.bounty.toNumber() / 1e6
-          : -bond;
+      store(KEY_CHALLENGE(me.toBase58()), null);
+      // straight from the program's rule (a balance read right after settling can be stale):
+      // the winner gets the bond back, half the other bond and the bounty
+      const gain = bond / 2 + meta.bounty.toNumber() / 1e6;
       push(
         won ? (
           <>
@@ -953,11 +976,8 @@ export function ChallengerRole(p: RoleProps) {
     setBusy(true);
     setError(null);
     try {
-      window.sessionStorage.setItem(
-        KEY_B0(meta.pmMarket.toBase58()),
-        String(await musdcBalance(p.connection, me)),
-      );
       const sig = await p.send(await buildChallenge(p.connection, meta, me));
+      store(KEY_CHALLENGE(me.toBase58()), meta.pmMarket.toBase58());
       push(
         <>
           You contested with a {money(meta.bondAmount.toNumber() / 1e6, 0)}{" "}
@@ -1425,7 +1445,10 @@ export function JurorRole(p: RoleProps) {
                 <dl>
                   <div>
                     <dt>{truth === "yes" ? "Eli, right" : "Dana, right"}</dt>
-                    <dd className="is-yes">bond back + {money(bond / 2)}</dd>
+                    <dd className="is-yes">
+                      +{money(bond / 2 + meta.bounty.toNumber() / 1e6)} (half
+                      the other bond + bounty)
+                    </dd>
                   </div>
                   <div>
                     <dt>{truth === "yes" ? "Dana, wrong" : "Eli, wrong"}</dt>
