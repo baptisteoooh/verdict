@@ -572,25 +572,31 @@ export async function robotTrades(
     [];
   for (const [name, side, amount] of plan) {
     const kp = await ensureRobot(connection, name);
-    const pm = await fetchPmMarket(connection, pmMarket);
+    let pm = await fetchPmMarket(connection, pmMarket);
     if (!pm || pm.resolved || pm.endTs <= nowSecs() + 30) break;
-    const q = quote(pm, side, "buy", amount * 1e6, nowSecs());
-    const minOut = new BN(Math.max(1, Math.floor((q?.output ?? 0) * 0.9)));
-    const ixs = await buildSwap(
-      connection,
-      pm,
-      kp.publicKey,
-      side === "yes" ? "usdcToYes" : "usdcToNo",
-      new BN(amount * 1e6),
-      minOut,
-    );
-    let signature: string;
-    try {
-      signature = await sendAs(connection, kp, ixs);
-    } catch {
-      // A market funded seconds ago may not be visible to every RPC node yet: retry once.
-      await new Promise((r) => setTimeout(r, 3000));
-      signature = await sendAs(connection, kp, ixs);
+    // A pool funded seconds ago may not be visible to every RPC node yet, so a quote can be off
+    // and trip pm-AMM's minimum-output check: on failure, re-read the pool and quote again.
+    let signature = "";
+    for (let attempt = 0; ; attempt++) {
+      const q = quote(pm, side, "buy", amount * 1e6, nowSecs());
+      const minOut = new BN(Math.max(1, Math.floor((q?.output ?? 0) * 0.9)));
+      const ixs = await buildSwap(
+        connection,
+        pm,
+        kp.publicKey,
+        side === "yes" ? "usdcToYes" : "usdcToNo",
+        new BN(amount * 1e6),
+        minOut,
+      );
+      try {
+        signature = await sendAs(connection, kp, ixs);
+        break;
+      } catch (e) {
+        if (attempt >= 2) throw e;
+        await new Promise((r) => setTimeout(r, 3000));
+        const fresh = await fetchPmMarket(connection, pmMarket);
+        if (fresh) pm = fresh;
+      }
     }
     const after = await fetchPmMarket(connection, pmMarket);
     out.push({
