@@ -5654,3 +5654,204 @@ body:has(.dp) .guide {
   transform-origin: 14px 14px;
   animation: dp-wid-scan 0.7s ease-in-out infinite alternate;
 }
+
+/* ================================================================== phone
+   One place for the small-screen layout, last in the file so it wins over the
+   layered rules above. Tablets keep the 720–1080 px rules; this is ≤ 720 px. */
+@media (max-width: 720px) {
+  /* header: brand and wallet on the first line, the four sections on the second */
+  .header-row {
+    gap: 8px 10px;
+  }
+  .header-tools {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .header-tools .btn,
+  .header-tools .wallet-adapter-button {
+    height: 38px;
+    min-height: 38px;
+    padding: 0 14px;
+    font-size: 13.5px;
+  }
+  .main-nav {
+    justify-content: space-between;
+    gap: 0;
+    margin: 0 -10px;
+    width: calc(100% + 20px);
+    scrollbar-width: none;
+  }
+  .main-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .main-nav a {
+    padding: 8px 10px;
+    font-size: 14px;
+  }
+
+  /* pills with four choices (market filters, trading time): a tidy 2 × 2 grid */
+  .seg,
+  .filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    border-radius: 22px;
+  }
+  .seg button,
+  .filters button {
+    padding: 0 10px;
+    white-space: nowrap;
+  }
+
+  /* hero buttons: full width, one under the other */
+  .hero-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    gap: 10px;
+  }
+  .hero-actions .btn {
+    justify-content: center;
+  }
+
+  /* demo: role picker, one card per line */
+  .dp-roles-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  /* back button and role on one line, the progress under it */
+  .dp-rolebar {
+    flex-wrap: wrap;
+    gap: 10px 14px;
+  }
+  .dp-rolebar p {
+    flex: 1 1 200px;
+    font-size: 20px;
+    line-height: 1.25;
+  }
+  .dp-rolebar-count {
+    margin-left: 0;
+    flex-basis: 100%;
+    font-size: 14px;
+  }
+  .dp-back {
+    padding: 9px 14px;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  .dp-stage {
+    gap: 20px;
+  }
+  /* the 3D band stays above the content, never behind the role's title */
+  .dp-banded {
+    --band: 76px;
+    padding-top: calc(var(--band) + 28px);
+  }
+
+  /* create: less padding around the form, so the fields get the width */
+  .create-head {
+    min-height: 170px;
+  }
+  .create-card {
+    padding: 24px 20px 26px;
+  }
+  .cstep {
+    grid-template-columns: 26px minmax(0, 1fr);
+    gap: 12px;
+  }
+  .cstep-n {
+    width: 26px;
+    height: 26px;
+    font-size: 13px;
+  }
+  /* the character count sits at the right of the label: keep room for it */
+  .create-card .field:has(.count) label {
+    display: block;
+    padding-right: 52px;
+  }
+  .dp-main,
+  .dp-market,
+  .dp-guide {
+    min-width: 0;
+  }
+  .dp-market {
+    padding: 22px 20px;
+    min-height: 0;
+  }
+  .dp-q {
+    font-size: 24px;
+  }
+  .dp-guide {
+    padding: 20px;
+  }
+  .dp-guide h3 {
+    font-size: 26px;
+  }
+  /* YES / NO: stacked, full width, easy to tap */
+  .dp-vote {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dp-vote .btn {
+    white-space: normal;
+  }
+  /* the two versions of what happened: one under the other */
+  .dp-claims {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* challenger path: five small steps on one line */
+  .dp-path {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .dp-path li {
+    font-size: 11.5px;
+    line-height: 1.25;
+  }
+  /* launch steps and setup steps: 2 × 2 */
+  .dp-build {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dp-facts {
+    gap: 8px;
+  }
+  .dp-facts > div {
+    padding: 12px 10px 10px;
+  }
+  .dp-facts dt {
+    font-size: 21px;
+  }
+  .dp-facts dd {
+    font-size: 12.5px;
+  }
+  .dp-draft {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dp-wid-btn {
+    grid-template-columns: 30px minmax(0, 1fr);
+  }
+  .dp-wid-btn .dp-wid-go {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+  .dp-dialog {
+    padding: 26px 22px 22px;
+  }
+  .dp-dialog-actions .btn {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+  .dp-dialog-actions .dp-cancel {
+    margin: 0 auto;
+  }
+  .dp-pitch-foot .btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .dp-end-roles li {
+    padding: 20px;
+  }
+  .dp-end .hero-actions {
+    margin-top: 0;
+  }
+}
