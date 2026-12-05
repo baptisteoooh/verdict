@@ -139,8 +139,6 @@ function rich(s: string): ReactNode {
     );
 }
 
-const PITCH_KEY = "verdict-demo-pitch-seen";
-
 const PITCH = [
   {
     t: "Bet on real life",
@@ -359,13 +357,11 @@ export default function DemoPage() {
     [n, update],
   );
 
-  // the first time the roles appear, a big window says in a few lines what Verdict is
+  // on each visit, the first time the roles appear, a big window says what Verdict is
+  const pitched = useRef(false);
   useEffect(() => {
-    if (stage !== "roles") return;
-    try {
-      if (localStorage.getItem(PITCH_KEY)) return;
-    } catch {}
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (stage !== "roles" || pitched.current) return;
+    pitched.current = true;
     setPitchOpen(true);
   }, [stage]);
   useEffect(() => {
@@ -374,12 +370,7 @@ export default function DemoPage() {
     if (pitchOpen && !d.open) d.showModal();
     if (!pitchOpen && d.open) d.close();
   }, [pitchOpen]);
-  const closePitch = () => {
-    setPitchOpen(false);
-    try {
-      localStorage.setItem(PITCH_KEY, "1");
-    } catch {}
-  };
+  const closePitch = () => setPitchOpen(false);
 
   // the end-of-role recap opens as a window over the finished market
   useEffect(() => {

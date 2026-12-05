@@ -103,7 +103,7 @@ export function Header() {
           Devnet only. In Phantom: Settings → Developer Settings → Testnet Mode, then Solana Devnet.
         </p>
       )}
-      {mounted && <DemoBar balances={bal} />}
+      <DemoBar />
     </header>
   );
 }
