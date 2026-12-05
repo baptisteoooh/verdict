@@ -344,7 +344,7 @@ async function prepare(
           if (info && !info.owner.equals(TOKEN_PROGRAM_ID))
             return "This wallet's YES or NO token account isn't a standard token account, so it can't vote here.";
         }
-        // Dust (≤ 0.01 token, possibly sent by someone else) is burned by buildVote in the same transaction.
+        // Dust (≤ 1 token, possibly sent by someone else) is burned by buildVote in the same transaction.
         {
           const yes = tokenAmount(yesInfo);
           const no = tokenAmount(noInfo);

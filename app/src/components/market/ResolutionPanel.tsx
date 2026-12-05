@@ -136,7 +136,7 @@ export function ResolutionPanel({
   const noBal = Number(balances?.tokens[meta.noMint.toBase58()] ?? BigInt(0)) / 1e6;
   const yesRaw = balances?.tokens[meta.yesMint.toBase58()] ?? BigInt(0);
   const noRaw = balances?.tokens[meta.noMint.toBase58()] ?? BigInt(0);
-  // Dust (at most 0.01 token, possibly sent by someone else) is burned in the vote transaction.
+  // Dust (at most 1 token, possibly sent by someone else) is burned in the vote transaction.
   const hasPosition = isPosition(yesRaw) || isPosition(noRaw);
   const castVote = (side: Side) =>
     publicKey && run(`Vote ${sideLabel(side)}`, () => buildVote(connection, meta, publicKey, side));

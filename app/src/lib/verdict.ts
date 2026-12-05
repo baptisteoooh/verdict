@@ -519,9 +519,13 @@ export async function buildAbortDispute(
   ];
 }
 
-/** pm-AMM outcome tokens have 6 decimals; 0.01 token or less counts as unsolicited dust. */
+/**
+ * pm-AMM outcome tokens have 6 decimals. Up to 1 token (worth at most 1 mUSDC) counts as
+ * unsolicited: anyone can send it to keep a juror off a jury, so it is burned when they vote.
+ * A lower bar made that attack cost cents per juror.
+ */
 export const OUTCOME_DECIMALS = 6;
-export const DUST_MAX_RAW = BigInt(10) ** BigInt(OUTCOME_DECIMALS - 2);
+export const DUST_MAX_RAW = BigInt(10) ** BigInt(OUTCOME_DECIMALS);
 
 /** True for a YES/NO balance that blocks a vote, as opposed to dust that is burned before voting. */
 export const isPosition = (raw: bigint) => raw > DUST_MAX_RAW;
@@ -533,12 +537,12 @@ export function positionBlockMessage(yesRaw: bigint, noRaw: bigint): string {
   const parts: string[] = [];
   if (isPosition(yesRaw)) parts.push(fmt(yesRaw, "YES"));
   if (isPosition(noRaw)) parts.push(fmt(noRaw, "NO"));
-  return `You hold ${parts.join(" and ")} on this market, so you can't judge it. (Tiny unsolicited amounts are burned automatically.)`;
+  return `You hold ${parts.join(" and ")} on this market, so you can't judge it. (Up to 1 token, which someone else may have sent you, is burned automatically when you vote.)`;
 }
 
 /**
  * Anyone can send a few YES/NO tokens to a juror's token accounts, and the program then refuses
- * that juror's vote (JurorHasPosition). Burn such dust (at most 0.01 token, decimals read from
+ * that juror's vote (JurorHasPosition). Burn such dust (at most 1 token, decimals read from
  * the mint) in the vote transaction itself; a real position still blocks the vote.
  */
 async function dustBurns(connection: Connection, meta: MetaView, voter: PublicKey): Promise<TransactionInstruction[]> {
@@ -555,7 +559,7 @@ async function dustBurns(connection: Connection, meta: MetaView, voter: PublicKe
     const mintInfo = infos[2 + i];
     const decimals =
       mintInfo && mintInfo.data.length >= MintLayout.span ? MintLayout.decode(mintInfo.data).decimals : OUTCOME_DECIMALS;
-    const dustMax = decimals >= 2 ? BigInt(10) ** BigInt(decimals - 2) : BigInt(0);
+    const dustMax = BigInt(10) ** BigInt(decimals);
     if (amount <= dustMax) burns.push(createBurnInstruction(atas[i], mint, voter, amount));
     else held[i] = amount;
   });

@@ -276,7 +276,7 @@ export default function JuryPage() {
             const n = balances?.tokens[d.noMint.toBase58()] ?? BigInt(0);
             const me = publicKey?.toBase58();
             const isParty = me === d.proposer.toBase58() || me === d.challenger.toBase58();
-            // Dust (≤ 0.01 token, possibly sent by someone else) is burned in the vote transaction.
+            // Dust (≤ 1 token, possibly sent by someone else) is burned in the vote transaction.
             const hasPosition = isPosition(y) || isPosition(n);
             // Don't offer a vote until this market's YES/NO balances are known.
             const positionKnown =

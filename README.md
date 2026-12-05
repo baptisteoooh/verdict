@@ -48,8 +48,8 @@ where someone has to judge what happened.
 6. **Disputed** — registered jurors vote. One human = one juror (World ID nullifier, one PDA per
    nullifier). Only jurors registered **before trading closed** can vote, so nobody can spin up jurors
    after seeing a dispute. The two parties cannot vote, and a juror holding YES or NO tokens of that
-   market in their wallet's token accounts is refused (tiny unsolicited amounts are burned in the same
-   transaction, so nobody can block a juror by sending dust).
+   market in their wallet's token accounts is refused (up to 1 token, worth at most 1 mUSDC, is burned in
+   the same transaction, so blocking a juror by sending them tokens costs more than it's worth).
 7. **Verdict** — once a quorum is reached with a strict majority, the outcome resolves the pm-AMM market.
    Whoever was right gets its bond back, half of the loser's bond **and the bounty**; majority jurors
    split the other half. Without a quorum, or on a tie, voting is extended a bounded number of times;
