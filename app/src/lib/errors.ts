@@ -12,7 +12,11 @@ const VERDICT_FRIENDLY: Record<string, string> = {
   SelfChallenge: "You proposed this outcome, so you can't challenge it. Use another wallet.",
   VotingClosed: "Voting has closed for this dispute.",
   VotingOpen: "The jury is still voting. Finalize once the vote window closes.",
-  PartyCannotVote: "The proposer and challenger can't sit on the jury of their own dispute.",
+  PartyCannotVote: "The proposer, the challenger and the market's creator can't sit on its jury.",
+  NeedsVerifiedJuror:
+    "This market only takes jurors with a verified World ID. Demo jurors (simulated World ID) can't judge it.",
+  FallbackDue:
+    "Two disputes in a row ended without a jury decision, so this market takes no new proposal. Settle it to its default answer.",
   JurorHasPosition:
     "You hold more YES or NO on this market than a juror may (a tenth of the bond, at least 1 token), so you can't judge it.",
   BadTokenOwner: "The winner's token account doesn't match. Refresh and try again.",

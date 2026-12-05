@@ -8,7 +8,7 @@ use crate::{
     constants::*,
     error::VerdictError,
     pm_amm,
-    state::{Config, Fallback, MarketMeta, MarketStatus, Outcome},
+    state::{Config, Fallback, JurorPolicy, MarketMeta, MarketStatus, Outcome},
 };
 
 #[derive(Accounts)]
@@ -87,6 +87,7 @@ pub fn handle_create_market(
     rules: String,
     initial_price_bps: u16,
     fallback: Outcome,
+    verified_jurors_only: bool,
 ) -> Result<()> {
     let now = Clock::get()?.unix_timestamp;
     require!(
@@ -216,6 +217,11 @@ pub fn handle_create_market(
     meta.fallback = match fallback {
         Outcome::Yes => Fallback::Yes,
         Outcome::No => Fallback::No,
+    };
+    meta.juror_policy = if verified_jurors_only {
+        JurorPolicy::VerifiedOnly
+    } else {
+        JurorPolicy::AnyRegistered
     };
     Ok(())
 }

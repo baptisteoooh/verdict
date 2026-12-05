@@ -14,6 +14,10 @@ pub const NULLIFIER_SEED: &[u8] = b"nullifier";
 pub const JUROR_SEED: &[u8] = b"juror";
 #[constant]
 pub const VOTE_SEED: &[u8] = b"vote";
+#[constant]
+pub const VERIFIED_SEED: &[u8] = b"verified";
+#[constant]
+pub const PENDING_ATTESTER_SEED: &[u8] = b"pending-attester";
 
 /// PREDICT pm-AMM program (same id on devnet and mainnet).
 pub const PM_AMM_PROGRAM_ID: Pubkey = pubkey!("GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y");
@@ -40,6 +44,9 @@ pub const MAX_PROOF_LEN: usize = 512;
 /// over is never free. Burned rather than added to the bounty: a bounty that grows with every
 /// stall would reward whoever caused the stall and then re-proposed the truth.
 pub const ABORT_PENALTY_BPS: u64 = 2_000;
+/// A new attester takes effect only this long after the admin schedules it, so jurors and
+/// market creators see the change coming on-chain before it can register anyone.
+pub const ATTESTER_CHANGE_DELAY_SECS: i64 = 2 * 24 * 3600;
 /// After this many aborted disputes a market stops taking proposals and settles to the answer
 /// its creator chose at creation. Without it, a market that never finds enough eligible jurors
 /// would stay unresolved forever.

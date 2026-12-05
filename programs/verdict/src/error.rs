@@ -58,4 +58,10 @@ pub enum VerdictError {
     PartyOfAbortedRound,
     #[msg("Disputes on this market ended without a decision too many times: it settles to its fallback answer")]
     FallbackDue,
+    #[msg("This market only accepts jurors whose World ID proof was verified, not demo jurors")]
+    NeedsVerifiedJuror,
+    #[msg("The attester can't be changed here: schedule it with propose_attester")]
+    AttesterChangeNeedsDelay,
+    #[msg("The new attester is not effective yet")]
+    AttesterChangeNotDue,
 }

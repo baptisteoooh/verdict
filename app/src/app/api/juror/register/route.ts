@@ -10,7 +10,7 @@ import {
 } from "@/lib/server/env";
 import { clientIp, guardPost, readJson } from "@/lib/server/guard";
 import { take, type Limit } from "@/lib/server/ratelimit";
-import { buildRegisterJuror, fetchConfig } from "@/lib/verdict";
+import { buildMarkVerified, buildRegisterJuror, fetchConfig } from "@/lib/verdict";
 import { jurorPda, nullifierPda } from "@/lib/pda";
 
 export const runtime = "nodejs";
@@ -197,6 +197,9 @@ export async function POST(req: Request) {
     const ix = await buildRegisterJuror(connection, wallet, attester.publicKey, nullifierHash, nullifierAccount, proof);
     const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
     const tx = new Transaction({ feePayer: wallet, blockhash, lastValidBlockHeight }).add(ix);
+    // A real World ID proof was checked: mark the juror as verified, so markets that take
+    // verified humans only accept them. Demo (simulated) registrations never get this mark.
+    if (!mock) tx.add(await buildMarkVerified(connection, wallet, wallet, attester.publicKey));
     tx.partialSign(attester);
     const serialized = tx.serialize({ requireAllSignatures: false, verifySignatures: false });
 

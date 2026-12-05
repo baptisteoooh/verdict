@@ -40,6 +40,7 @@ pub mod verdict {
         rules: String,
         initial_price_bps: u16,
         fallback: Outcome,
+        verified_jurors_only: bool,
     ) -> Result<()> {
         instructions::create_market::handle_create_market(
             ctx,
@@ -49,6 +50,7 @@ pub mod verdict {
             rules,
             initial_price_bps,
             fallback,
+            verified_jurors_only,
         )
     }
 
@@ -78,6 +80,18 @@ pub mod verdict {
         proof: Vec<u8>,
     ) -> Result<()> {
         instructions::jury::handle_register_juror(ctx, nullifier_hash, proof)
+    }
+
+    pub fn mark_verified(ctx: Context<MarkVerified>) -> Result<()> {
+        instructions::jury::handle_mark_verified(ctx)
+    }
+
+    pub fn propose_attester(ctx: Context<ProposeAttester>, new_attester: Pubkey) -> Result<()> {
+        instructions::initialize_config::handle_propose_attester(ctx, new_attester)
+    }
+
+    pub fn apply_attester(ctx: Context<ApplyAttester>) -> Result<()> {
+        instructions::initialize_config::handle_apply_attester(ctx)
     }
 
     pub fn vote(ctx: Context<CastVote>, outcome: Outcome) -> Result<()> {

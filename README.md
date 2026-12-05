@@ -133,13 +133,20 @@ v2.1; every issue below is either fixed and covered by a regression test, or lis
 - **Attester trust**: World ID proofs are verified off-chain by the app server, which co-signs
   `register_juror`. The attester cannot move funds or resolve markets directly, but whoever holds it
   could register fake jurors — the main trust assumption today. Each registration publishes the verified
-  proof in an on-chain event so it can be audited. Next step: on-chain proof verification.
-- **Conflict-of-interest check is best effort**: it reads the juror's associated token accounts for the
-  market's YES/NO mints. A position held in another token account or another wallet is not seen; World ID
+  proof in an on-chain event so it can be audited, and replacing the attester is a public, two-day
+  delayed change (`propose_attester` / `apply_attester`). Next step: on-chain proof verification.
+- **Demo jurors are marked**: the public demo simulates World ID. Jurors registered that way never get
+  the on-chain `VerifiedHuman` mark that a real World ID check adds, and a market created with
+  "real World ID jurors only" refuses them. Markets that allow any registered juror (the default on
+  devnet, so the demo works end to end) accept them.
+- **Conflict-of-interest check is best effort**: the proposer, the challenger and the market's creator
+  can't vote, and it reads the juror's associated token accounts for the market's YES/NO mints. Liquidity
+  providers are not excluded yet (their pm-AMM position isn't read). A position held in another token account or another wallet is not seen; World ID
   stops one human from registering several juror wallets, not from trading elsewhere.
 - **Small jury, public votes**: quorum 2 on devnet, votes are visible while voting is open (herding), and
   jurors have nothing at stake. Roadmap: commit–reveal, staking with slashing, random panels, appeals.
-- **Upgradeable program**: the upgrade authority is a single key on devnet (as is pm-AMM's).
+- **Upgradeable program**: the upgrade authority is a single key on devnet (as is pm-AMM's), so it could
+  still bypass the attester delay with an upgrade; a multisig or a frozen program would close that.
 - Demo-length windows; devnet only — not audited.
 
 ## Built with

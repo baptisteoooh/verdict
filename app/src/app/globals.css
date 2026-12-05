@@ -5896,3 +5896,26 @@ body:has(.dp) .guide {
 .fallback-pick .seg {
   justify-self: start;
 }
+
+/* create form: verified-jurors-only option */
+.verified-pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 18px;
+  cursor: pointer;
+}
+.verified-pick input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--text);
+  flex: none;
+}
+.verified-pick > span {
+  display: grid;
+  gap: 4px;
+}
+.verified-pick b {
+  font-weight: 600;
+}

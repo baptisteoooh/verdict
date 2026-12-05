@@ -26,6 +26,15 @@ impl Fallback {
     }
 }
 
+/// Who may sit on a market's jury. `AnyRegistered` (0) is how older markets read it.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, InitSpace, Debug)]
+pub enum JurorPolicy {
+    /// Any registered juror, including demo jurors registered without a real World ID proof.
+    AnyRegistered,
+    /// Only jurors whose World ID proof the attester verified (they hold a `VerifiedHuman`).
+    VerifiedOnly,
+}
+
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, InitSpace, Debug)]
 pub enum MarketStatus {
     /// Trading on pm-AMM; nobody has proposed an outcome yet (or a failed dispute reopened it).
@@ -109,6 +118,8 @@ pub struct MarketMeta {
     pub authority_bump: u8,
     /// Appended last so that markets created before it still deserialize (as `Unset`).
     pub fallback: Fallback,
+    /// Appended after `fallback` for the same reason; older markets read `AnyRegistered`.
+    pub juror_policy: JurorPolicy,
 }
 
 impl MarketMeta {
@@ -121,6 +132,25 @@ impl MarketMeta {
             None
         }
     }
+}
+
+/// Marks a juror whose World ID proof the attester actually verified. Demo jurors (registered
+/// while the server simulates World ID) never get one, so a market can keep them off its jury.
+#[account]
+#[derive(InitSpace)]
+pub struct VerifiedHuman {
+    pub wallet: Pubkey,
+    pub verified_ts: i64,
+    pub bump: u8,
+}
+
+/// An attester change the admin scheduled; anyone sees it on-chain before it takes effect.
+#[account]
+#[derive(InitSpace)]
+pub struct PendingAttester {
+    pub new_attester: Pubkey,
+    pub effective_ts: i64,
+    pub bump: u8,
 }
 
 /// One per World ID nullifier: a human can register only one juror wallet.

@@ -165,7 +165,7 @@ export function ResolutionPanel({
         You need {bond} mUSDC for the bond.
       </p>
     ) : null;
-  const split = activeBond ? disputePayout(activeBond, bountyNow) : null;
+  const split = activeBond ? disputePayout(activeBond, bountyNow, meta.status === "disputed" && decision(meta) ? Math.max(meta.votesYes, meta.votesNo) : 1) : null;
 
   let body: React.ReactNode = null;
 
@@ -281,6 +281,7 @@ export function ResolutionPanel({
         <p className="stakes">
           A decision needs {meta.minVotes} votes and a strict majority. Read the rules below, then vote for what actually
           happened.
+          {meta.verifiedJurorsOnly && <> Only jurors with a real, verified World ID can vote here; demo jurors can’t.</>}
         </p>
         <Tally meta={meta} />
         <div style={{ marginTop: 16 }}>

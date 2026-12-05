@@ -92,6 +92,78 @@
       "args": []
     },
     {
+      "name": "apply_attester",
+      "discriminator": [
+        221,
+        73,
+        124,
+        208,
+        242,
+        24,
+        28,
+        96
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pending",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  110,
+                  100,
+                  105,
+                  110,
+                  103,
+                  45,
+                  97,
+                  116,
+                  116,
+                  101,
+                  115,
+                  116,
+                  101,
+                  114
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "challenge",
       "discriminator": [
         16,
@@ -548,6 +620,10 @@
               "name": "Outcome"
             }
           }
+        },
+        {
+          "name": "verified_jurors_only",
+          "type": "bool"
         }
       ]
     },
@@ -903,6 +979,104 @@
       ]
     },
     {
+      "name": "mark_verified",
+      "discriminator": [
+        225,
+        5,
+        129,
+        73,
+        85,
+        242,
+        84,
+        148
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "attester",
+          "docs": [
+            "Signs only when it checked a real World ID proof for this wallet (never in demo mode)."
+          ],
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "juror",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  106,
+                  117,
+                  114,
+                  111,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "juror.wallet",
+                "account": "Juror"
+              }
+            ]
+          }
+        },
+        {
+          "name": "verified",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  114,
+                  105,
+                  102,
+                  105,
+                  101,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "juror.wallet",
+                "account": "Juror"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "propose",
       "discriminator": [
         93,
@@ -1013,6 +1187,89 @@
               "name": "Outcome"
             }
           }
+        }
+      ]
+    },
+    {
+      "name": "propose_attester",
+      "discriminator": [
+        222,
+        133,
+        171,
+        195,
+        68,
+        148,
+        238,
+        79
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pending",
+          "docs": [
+            "One pending change at a time: apply it before scheduling another."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  110,
+                  100,
+                  105,
+                  110,
+                  103,
+                  45,
+                  97,
+                  116,
+                  116,
+                  101,
+                  115,
+                  116,
+                  101,
+                  114
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "new_attester",
+          "type": "pubkey"
         }
       ]
     },
@@ -1256,6 +1513,33 @@
           "name": "voter_no_ata"
         },
         {
+          "name": "verified",
+          "docs": [
+            "verified jurors only."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  114,
+                  105,
+                  102,
+                  105,
+                  101,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "voter"
+              }
+            ]
+          }
+        },
+        {
           "name": "system_program",
           "address": "11111111111111111111111111111111"
         }
@@ -1323,6 +1607,32 @@
         158,
         187,
         133
+      ]
+    },
+    {
+      "name": "PendingAttester",
+      "discriminator": [
+        220,
+        11,
+        173,
+        64,
+        17,
+        243,
+        249,
+        158
+      ]
+    },
+    {
+      "name": "VerifiedHuman",
+      "discriminator": [
+        149,
+        173,
+        15,
+        237,
+        170,
+        1,
+        90,
+        244
       ]
     },
     {
@@ -1520,6 +1830,21 @@
       "code": 6027,
       "name": "FallbackDue",
       "msg": "Disputes on this market ended without a decision too many times: it settles to its fallback answer"
+    },
+    {
+      "code": 6028,
+      "name": "NeedsVerifiedJuror",
+      "msg": "This market only accepts jurors whose World ID proof was verified, not demo jurors"
+    },
+    {
+      "code": 6029,
+      "name": "AttesterChangeNeedsDelay",
+      "msg": "The attester can't be changed here: schedule it with propose_attester"
+    },
+    {
+      "code": 6030,
+      "name": "AttesterChangeNotDue",
+      "msg": "The new attester is not effective yet"
     }
   ],
   "types": [
@@ -1721,6 +2046,23 @@
           {
             "name": "bump",
             "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "JurorPolicy",
+      "docs": [
+        "Who may sit on a market's jury. `AnyRegistered` (0) is how older markets read it."
+      ],
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "AnyRegistered"
+          },
+          {
+            "name": "VerifiedOnly"
           }
         ]
       }
@@ -1933,6 +2275,17 @@
                 "name": "Fallback"
               }
             }
+          },
+          {
+            "name": "juror_policy",
+            "docs": [
+              "Appended after `fallback` for the same reason; older markets read `AnyRegistered`."
+            ],
+            "type": {
+              "defined": {
+                "name": "JurorPolicy"
+              }
+            }
           }
         ]
       }
@@ -2027,6 +2380,53 @@
       }
     },
     {
+      "name": "PendingAttester",
+      "docs": [
+        "An attester change the admin scheduled; anyone sees it on-chain before it takes effect."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "new_attester",
+            "type": "pubkey"
+          },
+          {
+            "name": "effective_ts",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VerifiedHuman",
+      "docs": [
+        "Marks a juror whose World ID proof the attester actually verified. Demo jurors (registered",
+        "while the server simulates World ID) never get one, so a market can keep them off its jury."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "verified_ts",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
       "name": "Vote",
       "type": {
         "kind": "struct",
@@ -2093,6 +2493,16 @@
       "name": "NULLIFIER_SEED",
       "type": "bytes",
       "value": "[110, 117, 108, 108, 105, 102, 105, 101, 114]"
+    },
+    {
+      "name": "PENDING_ATTESTER_SEED",
+      "type": "bytes",
+      "value": "[112, 101, 110, 100, 105, 110, 103, 45, 97, 116, 116, 101, 115, 116, 101, 114]"
+    },
+    {
+      "name": "VERIFIED_SEED",
+      "type": "bytes",
+      "value": "[118, 101, 114, 105, 102, 105, 101, 100]"
     },
     {
       "name": "VOTE_SEED",

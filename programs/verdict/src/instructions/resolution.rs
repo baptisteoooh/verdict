@@ -319,9 +319,14 @@ pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
 
     // The bounty always goes to whoever was right (proposer, or the challenger who caught a lie).
     // Paying it to jurors instead would let a challenger with allied jurors profit from attacking
-    // an honest proposal. Majority jurors share the other half of the loser's bond.
-    let winner_payout = bond_payout.checked_add(bounty).ok_or(VerdictError::MathOverflow)?;
-    let juror_pool = bond_pool;
+    // an honest proposal. Majority jurors share the other half of the loser's bond, in equal
+    // shares; the rounding remainder goes to the winner so nothing is left stuck in escrow.
+    let remainder = if majority > 0 { bond_pool % majority as u64 } else { bond_pool };
+    let juror_pool = bond_pool - remainder;
+    let winner_payout = bond_payout
+        .checked_add(bounty)
+        .and_then(|x| x.checked_add(remainder))
+        .ok_or(VerdictError::MathOverflow)?;
 
     pay_from_escrow(
         &ctx.accounts.market_meta,

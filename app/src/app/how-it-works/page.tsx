@@ -120,8 +120,9 @@ export default function HowItWorks() {
               <strong>Attester trust.</strong>
               <p>
                 World ID proofs are checked off-chain by the app server, which co-signs the registration. Each proof is
-                published on-chain so it can be audited. The public demo simulates World ID, so on devnet a demo juror
-                can sit on any market, not only the demo’s own.
+                published on-chain so it can be audited, and changing the attester takes two days’ public notice. The
+                public demo simulates World ID; jurors registered that way are marked as demo jurors on-chain, and a
+                market can require real World ID jurors only.
               </p>
             </li>
             <li className="reveal">

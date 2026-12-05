@@ -19,7 +19,7 @@ use {
     solana_signer::Signer,
     solana_transaction::versioned::VersionedTransaction,
     verdict::{
-        error::VerdictError, pm_amm, state::*, ConfigParams, PM_AMM_PROGRAM_ID,
+        error::VerdictError, pm_amm, state::*, ConfigParams, ATTESTER_CHANGE_DELAY_SECS, PM_AMM_PROGRAM_ID,
         TOKEN_METADATA_PROGRAM_ID,
     },
 };
@@ -301,6 +301,17 @@ fn create_market_with(
     duration: i64,
     fallback: Outcome,
 ) -> Result<Mkt, String> {
+    create_market_full(env, creator, market_id, duration, fallback, false)
+}
+
+fn create_market_full(
+    env: &mut Env,
+    creator: &Keypair,
+    market_id: u64,
+    duration: i64,
+    fallback: Outcome,
+    verified_jurors_only: bool,
+) -> Result<Mkt, String> {
     let m = mkt_accounts(env, market_id);
     let end_ts = now(env) + duration;
     let ix = Instruction::new_with_bytes(
@@ -312,6 +323,7 @@ fn create_market_with(
             rules: "YES if both governments publish a signed text before Dec 31.".into(),
             initial_price_bps: 5000,
             fallback,
+            verified_jurors_only,
         }
         .data(),
         create_market_metas(env, &creator.pubkey(), &m),
@@ -436,6 +448,53 @@ fn juror(env: &mut Env, usdc: u64) -> Keypair {
     k
 }
 
+fn mark_verified(env: &mut Env, who: &Pubkey, attester: &Keypair) -> Result<(), String> {
+    let payer = env.admin.insecure_clone();
+    let ix = Instruction::new_with_bytes(
+        verdict::id(),
+        &verdict::instruction::MarkVerified {}.data(),
+        verdict::accounts::MarkVerified {
+            payer: payer.pubkey(),
+            attester: attester.pubkey(),
+            config: pda(&[verdict::CONFIG_SEED]),
+            juror: pda(&[verdict::JUROR_SEED, who.as_ref()]),
+            verified: pda(&[verdict::VERIFIED_SEED, who.as_ref()]),
+            system_program: system_program::ID,
+        }
+        .to_account_metas(None),
+    );
+    send(env, vec![ix], &payer, &[attester])
+}
+
+fn propose_attester(env: &mut Env, who: &Keypair, new_attester: Pubkey) -> Result<(), String> {
+    let ix = Instruction::new_with_bytes(
+        verdict::id(),
+        &verdict::instruction::ProposeAttester { new_attester }.data(),
+        verdict::accounts::ProposeAttester {
+            admin: who.pubkey(),
+            config: pda(&[verdict::CONFIG_SEED]),
+            pending: pda(&[verdict::PENDING_ATTESTER_SEED]),
+            system_program: system_program::ID,
+        }
+        .to_account_metas(None),
+    );
+    send(env, vec![ix], who, &[])
+}
+
+fn apply_attester(env: &mut Env, who: &Keypair) -> Result<(), String> {
+    let ix = Instruction::new_with_bytes(
+        verdict::id(),
+        &verdict::instruction::ApplyAttester {}.data(),
+        verdict::accounts::ApplyAttester {
+            admin: who.pubkey(),
+            config: pda(&[verdict::CONFIG_SEED]),
+            pending: pda(&[verdict::PENDING_ATTESTER_SEED]),
+        }
+        .to_account_metas(None),
+    );
+    send(env, vec![ix], who, &[])
+}
+
 fn vote(env: &mut Env, m: &Mkt, who: &Keypair, outcome: Outcome) -> Result<(), String> {
     let round = meta(env, m).round;
     let ix = Instruction::new_with_bytes(
@@ -448,6 +507,7 @@ fn vote(env: &mut Env, m: &Mkt, who: &Keypair, outcome: Outcome) -> Result<(), S
             vote: pda(&[verdict::VOTE_SEED, m.meta.as_ref(), &[round], who.pubkey().as_ref()]),
             voter_yes_ata: get_associated_token_address(&who.pubkey(), &m.yes_mint),
             voter_no_ata: get_associated_token_address(&who.pubkey(), &m.no_mint),
+            verified: pda(&[verdict::VERIFIED_SEED, who.pubkey().as_ref()]),
             system_program: system_program::ID,
         }
         .to_account_metas(None),
@@ -636,7 +696,7 @@ fn dispute_goes_to_quorum_jury_with_conflict_and_timing_guards() {
 }
 
 #[test]
-fn minority_juror_cannot_claim_and_odd_amounts_leave_only_dust() {
+fn minority_juror_cannot_claim_and_escrow_ends_empty() {
     let mut env = setup();
     let creator = user(&mut env, 100 * USDC);
     let a = juror(&mut env, 100 * USDC);
@@ -655,7 +715,7 @@ fn minority_juror_cannot_claim_and_odd_amounts_leave_only_dust() {
     assert_err(claim(&mut env, &m, &j[2]), VerdictError::NotInMajority);
     claim(&mut env, &m, &j[0]).unwrap();
     claim(&mut env, &m, &j[1]).unwrap();
-    assert!(token_balance(&env, m.escrow) <= 1, "at most 1 unit of rounding dust");
+    assert_eq!(token_balance(&env, m.escrow), 0, "rounding remainder went to the winner");
 }
 
 #[test]
@@ -793,6 +853,80 @@ fn markets_without_a_fallback_keep_reopening() {
     }
     assert_eq!(meta(&env, &m).round, 2);
     propose(&mut env, &m, &js[4], Outcome::Yes).expect("still takes proposals");
+}
+
+/// H3: a market can take verified humans only; demo jurors (no `VerifiedHuman`) are refused,
+/// and only the attester can mark a registered juror as verified.
+#[test]
+fn verified_only_markets_refuse_demo_jurors() {
+    let mut env = setup();
+    let creator = user(&mut env, 0);
+    let a = juror(&mut env, 100 * USDC);
+    let b = juror(&mut env, 100 * USDC);
+    let demo = juror(&mut env, 0);
+    let real: Vec<Keypair> = (0..2).map(|_| juror(&mut env, 0)).collect();
+    let intruder = Keypair::new();
+    assert_err(mark_verified(&mut env, &real[0].pubkey(), &intruder), VerdictError::BadAttester);
+    let attester = env.attester.insecure_clone();
+    for r in &real {
+        mark_verified(&mut env, &r.pubkey(), &attester).expect("attester marks a verified juror");
+    }
+    let unregistered = Keypair::new();
+    assert!(mark_verified(&mut env, &unregistered.pubkey(), &attester).is_err(), "must be a registered juror");
+
+    let m = create_market_full(&mut env, &creator, 8080, 360, Outcome::No, true).unwrap();
+    assert_eq!(meta(&env, &m).juror_policy, JurorPolicy::VerifiedOnly);
+    warp(&mut env, 361);
+    propose(&mut env, &m, &a, Outcome::Yes).unwrap();
+    challenge(&mut env, &m, &b).unwrap();
+    assert_err(vote(&mut env, &m, &demo, Outcome::Yes), VerdictError::NeedsVerifiedJuror);
+    vote(&mut env, &m, &real[0], Outcome::Yes).expect("verified juror votes");
+    vote(&mut env, &m, &real[1], Outcome::Yes).unwrap();
+    warp(&mut env, VOTE_SECS + 1);
+    finalize(&mut env, &m, &creator, &a.pubkey()).expect("decided by verified jurors");
+
+    // Markets that allow any registered juror still take demo jurors.
+    let m2 = create_market(&mut env, &creator, 8081, 360).unwrap();
+    assert_eq!(meta(&env, &m2).juror_policy, JurorPolicy::AnyRegistered);
+}
+
+/// L3: the market creator can't sit on its jury.
+#[test]
+fn creator_cannot_vote_on_own_market() {
+    let mut env = setup();
+    let creator = juror(&mut env, 0);
+    let a = juror(&mut env, 100 * USDC);
+    let b = juror(&mut env, 100 * USDC);
+    let m = create_market(&mut env, &creator, 9090, 360).unwrap();
+    warp(&mut env, 361);
+    propose(&mut env, &m, &a, Outcome::Yes).unwrap();
+    challenge(&mut env, &m, &b).unwrap();
+    assert_err(vote(&mut env, &m, &creator, Outcome::Yes), VerdictError::PartyCannotVote);
+}
+
+/// L3: the attester only changes through a public, delayed schedule.
+#[test]
+fn attester_change_is_delayed() {
+    let mut env = setup();
+    let admin = env.admin.insecure_clone();
+    let new_attester = Keypair::new();
+    let mut p = params(&env);
+    p.attester = new_attester.pubkey();
+    assert_err(update_config(&mut env, &admin, p), VerdictError::AttesterChangeNeedsDelay);
+
+    let intruder = user(&mut env, 0);
+    assert_err(propose_attester(&mut env, &intruder, new_attester.pubkey()), VerdictError::Unauthorized);
+    propose_attester(&mut env, &admin, new_attester.pubkey()).expect("schedule");
+    assert_err(apply_attester(&mut env, &admin), VerdictError::AttesterChangeNotDue);
+    // The old attester still registers jurors during the delay.
+    let j = user(&mut env, 0);
+    assert_err(register_juror_with(&mut env, &j, [201; 32], &new_attester), VerdictError::BadAttester);
+    warp(&mut env, ATTESTER_CHANGE_DELAY_SECS + 1);
+    apply_attester(&mut env, &admin).expect("apply after the delay");
+    register_juror_with(&mut env, &j, [201; 32], &new_attester).expect("new attester works");
+    let old = env.attester.insecure_clone();
+    let k = user(&mut env, 0);
+    assert_err(register_juror_with(&mut env, &k, [202; 32], &old), VerdictError::BadAttester);
 }
 
 #[test]
@@ -936,6 +1070,7 @@ fn rejects_short_markets_and_spoofed_pm_accounts() {
             rules: "".into(),
             initial_price_bps: 5000,
             fallback: Outcome::No,
+            verified_jurors_only: false,
         }
         .data(),
         create_market_metas(&env, &creator.pubkey(), &spoof),

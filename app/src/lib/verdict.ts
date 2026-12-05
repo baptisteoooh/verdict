@@ -28,6 +28,7 @@ import {
   configPda,
   escrowPda,
   jurorPda,
+  verifiedPda,
   marketMetaPda,
   metadataPda,
   noMintPda,
@@ -121,6 +122,8 @@ export interface MetaView {
    * the creator. null on markets created before the program had it: those reopen forever.
    */
   fallback: Side | null;
+  /** Only jurors with a verified World ID proof may vote (no demo jurors). False on older markets. */
+  verifiedJurorsOnly: boolean;
 }
 
 export interface VoteView {
@@ -176,6 +179,7 @@ function toMeta(address: PublicKey, a: any): MetaView {
     jurorPool: a.jurorPool,
     majorityVotes: a.majorityVotes,
     fallback: a.fallback && !("unset" in a.fallback) ? enumKey<Side>(a.fallback) : null,
+    verifiedJurorsOnly: !!a.jurorPolicy && "verifiedOnly" in a.jurorPolicy,
   };
 }
 
@@ -355,9 +359,12 @@ export function finalizeWinner(meta: MetaView): PublicKey {
  * Disputed payout split: the winner gets their bond, half the loser's and the whole bounty;
  * majority jurors share the other half of the loser's bond.
  */
-export function disputePayout(bond: BN, bounty: BN): { winner: BN; jurors: BN } {
+export function disputePayout(bond: BN, bounty: BN, majority = 1): { winner: BN; jurors: BN } {
   const half = bond.divn(2);
-  return { winner: bond.add(half).add(bounty), jurors: bond.sub(half) };
+  const pool = bond.sub(half);
+  // The program pays jurors equal shares and gives the rounding remainder to the winner.
+  const remainder = majority > 0 ? pool.modrn(majority) : 0;
+  return { winner: bond.add(half).add(bounty).addn(remainder), jurors: pool.subn(remainder) };
 }
 
 /** Amount a majority juror can claim from a resolved dispute. */
@@ -391,6 +398,8 @@ export async function buildCreateMarket(
     initialPriceBps: number;
     /** What the market settles to if two disputes in a row end without a decision. */
     fallback: Side;
+    /** Keep demo jurors (no verified World ID proof) off this market's jury. */
+    verifiedJurorsOnly?: boolean;
   },
 ): Promise<{ ixs: TransactionInstruction[]; pmMarket: PublicKey }> {
   const program = verdictProgram(connection);
@@ -407,6 +416,7 @@ export async function buildCreateMarket(
       args.rules,
       args.initialPriceBps,
       outcomeArg(args.fallback),
+      !!args.verifiedJurorsOnly,
     )
     .accountsStrict({
       creator: args.creator,
@@ -601,10 +611,31 @@ export async function buildVote(
       vote: votePda(meta.address, meta.round, voter),
       voterYesAta: getAssociatedTokenAddressSync(meta.yesMint, voter),
       voterNoAta: getAssociatedTokenAddressSync(meta.noMint, voter),
+      verified: verifiedPda(voter),
       systemProgram: SystemProgram.programId,
     })
     .instruction();
   return [ix];
+}
+
+/** Attester-signed: records that this juror's World ID proof was really verified (not demo). */
+export async function buildMarkVerified(
+  connection: Connection,
+  payer: PublicKey,
+  wallet: PublicKey,
+  attester: PublicKey,
+): Promise<TransactionInstruction> {
+  return verdictProgram(connection)
+    .methods.markVerified()
+    .accountsStrict({
+      payer,
+      attester,
+      config: configPda(),
+      juror: jurorPda(wallet),
+      verified: verifiedPda(wallet),
+      systemProgram: SystemProgram.programId,
+    })
+    .instruction();
 }
 
 export async function buildClaimJurorReward(

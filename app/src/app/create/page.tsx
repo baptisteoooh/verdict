@@ -35,6 +35,7 @@ export default function CreatePage() {
   const [question, setQuestion] = useState("");
   const [rules, setRules] = useState("");
   const [fallback, setFallback] = useState<Side>("no");
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [preset, setPreset] = useState<PresetId>("demo");
   const [customMinutes, setCustomMinutes] = useState("30");
   const [priceBps, setPriceBps] = useState(5000);
@@ -83,6 +84,7 @@ export default function CreatePage() {
         rules: rules.trim(),
         initialPriceBps: priceBps,
         fallback,
+        verifiedJurorsOnly: verifiedOnly,
       });
       pmMarketAddr = pmMarket.toBase58();
       return ixs;
@@ -164,6 +166,16 @@ export default function CreatePage() {
                   “it didn&apos;t happen”.
                 </span>
               </div>
+              <label className="verified-pick">
+                <input type="checkbox" checked={verifiedOnly} onChange={(e) => setVerifiedOnly(e.target.checked)} />
+                <span>
+                  <b>Real World ID jurors only</b>
+                  <span className="hint">
+                    Keeps demo jurors off this jury. World ID is simulated on this devnet demo, so leave it off to try the
+                    whole jury flow.
+                  </span>
+                </span>
+              </label>
             </div>
           </div>
 
@@ -296,6 +308,10 @@ export default function CreatePage() {
               <div>
                 <dt>If no jury decides twice</dt>
                 <dd>Settles {fallback === "yes" ? "Yes" : "No"}</dd>
+              </div>
+              <div>
+                <dt>Jurors</dt>
+                <dd>{verifiedOnly ? "Real World ID only" : "Any registered juror"}</dd>
               </div>
               <div>
                 <dt>Cost to create</dt>

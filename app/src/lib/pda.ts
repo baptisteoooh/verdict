@@ -23,6 +23,9 @@ export const nullifierPda = (nullifierHash: Uint8Array) =>
   pda([enc("nullifier"), Buffer.from(nullifierHash)], VERDICT_PROGRAM_ID);
 export const jurorPda = (wallet: PublicKey) =>
   pda([enc("juror"), wallet.toBuffer()], VERDICT_PROGRAM_ID);
+/** Exists only for jurors whose real World ID proof the attester verified (never demo jurors). */
+export const verifiedPda = (wallet: PublicKey) =>
+  pda([enc("verified"), wallet.toBuffer()], VERDICT_PROGRAM_ID);
 /** Votes are scoped to a dispute round (a round ends when a dispute is aborted). */
 export const votePda = (marketMeta: PublicKey, round: number, wallet: PublicKey) =>
   pda([enc("vote"), marketMeta.toBuffer(), Buffer.from([round]), wallet.toBuffer()], VERDICT_PROGRAM_ID);

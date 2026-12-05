@@ -9,7 +9,10 @@ use crate::{
     constants::*,
     error::VerdictError,
     instructions::resolution::pay_from_escrow,
-    state::{Config, Juror, JurorRegistered, MarketMeta, MarketStatus, Nullifier, Outcome, Vote},
+    state::{
+        Config, Juror, JurorPolicy, JurorRegistered, MarketMeta, MarketStatus, Nullifier, Outcome,
+        VerifiedHuman, Vote,
+    },
 };
 
 // --------------------------------------------------------- register_juror
@@ -73,6 +76,41 @@ pub fn handle_register_juror(
     Ok(())
 }
 
+// ---------------------------------------------------------- mark_verified
+
+#[derive(Accounts)]
+pub struct MarkVerified<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    /// Signs only when it checked a real World ID proof for this wallet (never in demo mode).
+    pub attester: Signer<'info>,
+    #[account(
+        seeds = [CONFIG_SEED],
+        bump = config.bump,
+        constraint = config.attester == attester.key() @ VerdictError::BadAttester
+    )]
+    pub config: Box<Account<'info, Config>>,
+    #[account(seeds = [JUROR_SEED, juror.wallet.as_ref()], bump = juror.bump)]
+    pub juror: Box<Account<'info, Juror>>,
+    #[account(
+        init,
+        payer = payer,
+        space = 8 + VerifiedHuman::INIT_SPACE,
+        seeds = [VERIFIED_SEED, juror.wallet.as_ref()],
+        bump
+    )]
+    pub verified: Account<'info, VerifiedHuman>,
+    pub system_program: Program<'info, System>,
+}
+
+pub fn handle_mark_verified(ctx: Context<MarkVerified>) -> Result<()> {
+    let v = &mut ctx.accounts.verified;
+    v.wallet = ctx.accounts.juror.wallet;
+    v.verified_ts = Clock::get()?.unix_timestamp;
+    v.bump = ctx.bumps.verified;
+    Ok(())
+}
+
 // ------------------------------------------------------------------- vote
 
 #[derive(Accounts)]
@@ -103,6 +141,10 @@ pub struct CastVote<'info> {
     pub voter_yes_ata: UncheckedAccount<'info>,
     /// CHECK: must be the voter's NO associated token account (may not exist).
     pub voter_no_ata: UncheckedAccount<'info>,
+    /// CHECK: the voter's `VerifiedHuman` address (may not exist); read only on markets that take
+    /// verified jurors only.
+    #[account(seeds = [VERIFIED_SEED, voter.key().as_ref()], bump)]
+    pub verified: UncheckedAccount<'info>,
     pub system_program: Program<'info, System>,
 }
 
@@ -123,10 +165,18 @@ pub fn handle_vote(ctx: Context<CastVote>, outcome: Outcome) -> Result<()> {
     let meta = &mut ctx.accounts.market_meta;
     require!(meta.status == MarketStatus::Disputed, VerdictError::WrongStatus);
     require!(now < meta.dispute_end_ts, VerdictError::VotingClosed);
+    // The creator chose the question, the rules and the fallback answer: not a neutral juror.
     require!(
-        voter != meta.proposer && voter != meta.challenger,
+        voter != meta.proposer && voter != meta.challenger && voter != meta.creator,
         VerdictError::PartyCannotVote
     );
+    if meta.juror_policy == JurorPolicy::VerifiedOnly {
+        let v = &ctx.accounts.verified;
+        require!(
+            *v.owner == crate::ID && !v.data_is_empty(),
+            VerdictError::NeedsVerifiedJuror
+        );
+    }
     // No just-in-time jurors: only humans registered before trading closed can judge the market
     // (stronger than "before the proposal", which an aborted dispute would reset).
     require!(

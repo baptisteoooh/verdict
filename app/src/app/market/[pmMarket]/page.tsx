@@ -111,6 +111,14 @@ export default function MarketPage() {
         </dd>
         <dt>Jury vote</dt>
         <dd className="num">{fmtDuration(meta.voteSecs)}</dd>
+        <dt>Jurors</dt>
+        <dd>{meta.verifiedJurorsOnly ? "Real World ID only" : "Any registered juror, demo jurors included"}</dd>
+        {meta.fallback && (
+          <>
+            <dt>If no jury decides twice</dt>
+            <dd>Settles {sideLabel(meta.fallback)}, the creator’s default</dd>
+          </>
+        )}
         <dt>Created by</dt>
         <dd>
           <a href={explorerAccount(meta.creator.toBase58())} target="_blank" rel="noreferrer">
