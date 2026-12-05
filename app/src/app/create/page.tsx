@@ -12,7 +12,7 @@ import { useNow } from "@/hooks/useClock";
 import { buildCreateMarket, randomMarketId } from "@/lib/verdict";
 import { buildDepositLiquidity } from "@/lib/pmamm";
 import { MAX_QUESTION_BYTES, MAX_RULES_BYTES, MIN_DURATION_SECS, MUSDC_MINT } from "@/lib/constants";
-import { fmtDate, fmtDuration, fmtUsdc, parseAmount, utf8Len } from "@/lib/format";
+import { fmtAmount, fmtDate, fmtDuration, fmtUsdc, parseAmount, utf8Len } from "@/lib/format";
 
 const PRESETS = [
   { id: "demo", label: "6 min (demo)", secs: 6 * 60 },
@@ -217,7 +217,7 @@ export default function CreatePage() {
               </div>
               <span className="hint">
                 mUSDC, so people can trade right away.
-                {musdcHuman !== null && ` You have ${musdcHuman.toLocaleString("en-US")}.`}
+                {musdcHuman !== null && ` You have ${fmtAmount(musdcHuman)}.`}
               </span>
             </div>
           </div>
