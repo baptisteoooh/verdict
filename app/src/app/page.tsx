@@ -101,9 +101,9 @@ export default function Home() {
           <ul className="home-ledger">
             <li className="reveal is-gain">
               <span className="home-amt">
-                +<CountUp to={20} /> <small>mUSDC</small>
+                +<CountUp to={10} /> <small>mUSDC</small>
               </span>
-              <p>The challenger: bond back, half the wrong bond and the bounty.</p>
+              <p>The challenger won half the wrong bond and the bounty, and got their own bond back.</p>
               <span className="home-bar" style={{ "--w": "100%" } as CSSProperties}>
                 <i />
               </span>
@@ -113,7 +113,7 @@ export default function Home() {
                 +<CountUp to={2.5} decimals={2} /> <small>mUSDC each</small>
               </span>
               <p>The two jurors in the majority share the other half.</p>
-              <span className="home-bar" style={{ "--w": "12.5%" } as CSSProperties}>
+              <span className="home-bar" style={{ "--w": "25%" } as CSSProperties}>
                 <i />
               </span>
             </li>
@@ -122,7 +122,7 @@ export default function Home() {
                 −<CountUp to={10} /> <small>mUSDC</small>
               </span>
               <p>The proposer was wrong and lost the bond.</p>
-              <span className="home-bar" style={{ "--w": "50%" } as CSSProperties}>
+              <span className="home-bar" style={{ "--w": "100%" } as CSSProperties}>
                 <i />
               </span>
             </li>

@@ -239,7 +239,7 @@ export default function CreatePage() {
           <div className="mcard is-preview is-featured wash">
             <div className="mcard-top">
               <span>Trading</span>
-              {closes && <span>{fmtDuration(durationSecs)} left</span>}
+              {closes && <span>Trades for {fmtDuration(durationSecs)}</span>}
             </div>
             <h3 className="mcard-q">{question.trim() || "Your question appears here"}</h3>
             <div className="mcard-odds">

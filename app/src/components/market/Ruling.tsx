@@ -95,10 +95,10 @@ export function RulingRecord({ meta }: { meta: MetaView }) {
           <>
             <li>
               <span className="who">
-                <Who role={overturned ? "Challenger" : "Proposer"} addr={winner} />, bond back, half the other bond
-                {bountyToWinner && meta.bounty.gtn(0) ? " and the bounty" : ""}
+                <Who role={overturned ? "Challenger" : "Proposer"} addr={winner} />, won half the other bond
+                {bountyToWinner && meta.bounty.gtn(0) ? " and the bounty" : ""}, and got the bond back
               </span>
-              <span className="amt plus">+{fmtUsdc(winnerGot)} mUSDC</span>
+              <span className="amt plus">+{fmtUsdc(winnerGot.sub(bond))} mUSDC</span>
             </li>
             {meta.majorityVotes > 0 && (
               <li>
@@ -119,9 +119,10 @@ export function RulingRecord({ meta }: { meta: MetaView }) {
         ) : (
           <li>
             <span className="who">
-              <Who role="Proposer" addr={meta.proposer} />, bond back{meta.bounty.gtn(0) ? " plus the bounty" : ""}
+              <Who role="Proposer" addr={meta.proposer} />, unchallenged
+              {meta.bounty.gtn(0) ? ": won the bounty and got the bond back" : ": got the bond back"}
             </span>
-            <span className="amt plus">+{fmtUsdc(bond.add(meta.bounty))} mUSDC</span>
+            <span className="amt plus">+{fmtUsdc(meta.bounty)} mUSDC</span>
           </li>
         )}
       </ul>
