@@ -4965,11 +4965,20 @@ body:has(.dp) .guide {
   color: transparent;
   animation: dp-spin 0.8s linear infinite;
 }
+/* a failed step says why inside its own card, in plain ink: no tinted bubble */
 .dp-steps li.is-error {
   transform: none;
   opacity: 1;
-  color: var(--no-strong);
-  border-color: color-mix(in srgb, var(--no) 45%, var(--line-2));
+  color: var(--text);
+  border-color: var(--text);
+}
+.dp-steps li.is-error .dp-build-n {
+  border: 0;
+  background: var(--text);
+  color: var(--bg);
+}
+.dp-steps li.is-error span:last-child {
+  color: var(--text);
 }
 .dp-error {
   margin: 0 0 14px;

@@ -112,7 +112,7 @@ const CHECK = (
 
 const SETUP = [
   { k: "wallet", label: "Test wallet", note: "Created in this browser" },
-  { k: "money", label: "Test money", note: "Devnet SOL and 1,000 mUSDC" },
+  { k: "money", label: "Test money", note: "Devnet SOL and test mUSDC" },
   {
     k: "wid",
     label: "World ID",
@@ -291,6 +291,17 @@ export default function DemoPage() {
           throw new Error(
             r.error ?? "The demo couldn’t fund your test wallet.",
           );
+        // A refusal (faucet limits, empty reserve): say why now instead of waiting a minute.
+        if (r.musdc?.requested && r.musdc.ok === false)
+          throw new Error(
+            r.musdc.note ?? "The test money ran out for now. Try again later.",
+          );
+        if (
+          !r.sol?.sent &&
+          r.sol?.note &&
+          (await connection.getBalance(kp.publicKey)) < 50_000_000
+        )
+          throw new Error(r.sol.note);
         let ok = false;
         for (let i = 0; i < 30 && !ok; i++) {
           await sleep(2000);
@@ -454,13 +465,21 @@ export default function DemoPage() {
                 style={{ "--i": i } as CSSProperties}
               >
                 <span className="dp-build-n">
-                  {steps[i] === "done" ? CHECK : i + 1}
+                  {steps[i] === "done"
+                    ? CHECK
+                    : steps[i] === "error"
+                      ? "!"
+                      : i + 1}
                 </span>
                 <strong>{s.label}</strong>
-                <span>
-                  {steps[i] === "busy"
+                <span
+                  role={steps[i] === "error" && setupError ? "alert" : undefined}
+                >
+                  {steps[i] === "error" && setupError
+                    ? setupError
+                    : steps[i] === "busy"
                     ? i === 1
-                      ? "Sending devnet SOL and 1,000 mUSDC…"
+                      ? "Sending devnet SOL and test mUSDC…"
                       : i === 2
                         ? "Verifying you’re a unique human…"
                         : i === 3
@@ -473,11 +492,6 @@ export default function DemoPage() {
               </li>
             ))}
           </ol>
-          {setupError && (
-            <p className="dp-error" role="alert">
-              {setupError}
-            </p>
-          )}
           <div className="hero-actions">
             <button
               className="btn btn-primary btn-lg"

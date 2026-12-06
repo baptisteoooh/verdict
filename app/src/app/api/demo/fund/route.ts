@@ -5,17 +5,17 @@ import {
   Transaction,
 } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { after } from "next/server";
 import { funderKeypair, redact, serverConnection } from "@/lib/server/env";
 import { clientIp, guardPost, readJson } from "@/lib/server/guard";
 import { take, takeAll, type Limit } from "@/lib/server/ratelimit";
 import { confirmByPolling } from "@/lib/tx";
 import { MUSDC_MINT } from "@/lib/constants";
+import { grantFromReserve, refillReserve, requestFaucet } from "@/lib/server/musdc";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
-
-const FAUCET_URL = "https://pm-amm-devnet.vercel.app/api/faucet";
 
 /**
  * The only two amounts this route ever sends. Creating a market costs ~0.045 SOL in rent, so the
@@ -33,6 +33,8 @@ const TIERS = {
 } as const;
 /** Only wallets below this get a faucet request (the faucet gives 1,000). */
 const MUSDC_THRESHOLD = BigInt(100_000_000); // 100 mUSDC (6 dp)
+/** What the funder's reserve sends when the faucet is dry: a full demo session spends ~75. */
+const MUSDC_RESERVE_GRANT = BigInt(150_000_000);
 /** Keep this much in the funder so it can always pay fees. */
 const FUNDER_RESERVE = 0.1 * LAMPORTS_PER_SOL;
 
@@ -79,6 +81,18 @@ const WALLET_SOL_LIFETIME: Limit = {
   name: "fund-sol-wallet",
   max: 4,
   windowMs: 30 * 24 * 60 * 60_000,
+};
+
+/** Reserve grants: a demo wallet needs one; the hourly cap keeps the reserve from being drained. */
+const MUSDC_RESERVE_WALLET: Limit = {
+  name: "musdc-reserve-wallet",
+  max: 2,
+  windowMs: 30 * 24 * 60 * 60_000,
+};
+const MUSDC_RESERVE_HOUR: Limit = {
+  name: "musdc-reserve-hour",
+  max: 60,
+  windowMs: 60 * 60_000,
 };
 
 const fail = (error: string, status = 400) =>
@@ -222,31 +236,38 @@ export async function POST(req: Request) {
     }
   }
 
-  // ---- mUSDC (pm-AMM devnet faucet: 1,000 per wallet per hour)
+  // ---- mUSDC: the pm-AMM devnet faucet, else the funder's reserve (the faucet has a shared daily cap)
   if (musdc >= MUSDC_THRESHOLD) {
     out.musdc.note = "Already has enough mUSDC.";
   } else {
     out.musdc.requested = true;
-    try {
-      const res = await fetch(FAUCET_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ wallet: key }),
-        cache: "no-store",
-        signal: AbortSignal.timeout(15_000),
-      });
-      await res.body?.cancel().catch(() => {});
-      out.musdc.ok = res.ok;
-      if (!res.ok) {
-        out.musdc.note =
-          res.status === 429
-            ? "The mUSDC faucet allows one claim per hour per wallet."
-            : `The mUSDC faucet answered ${res.status}.`;
+    const faucet = await requestFaucet(wallet);
+    out.musdc.ok = faucet.ok;
+    if (!faucet.ok) {
+      const slot = await takeAll([
+        [MUSDC_RESERVE_WALLET, key],
+        [MUSDC_RESERVE_HOUR, "all"],
+      ]);
+      if (!slot.ok) {
+        out.musdc.note = "The test money ran out for now. Try again in an hour.";
+      } else {
+        try {
+          const sig = await grantFromReserve(connection, funder, wallet, MUSDC_RESERVE_GRANT);
+          if (sig) {
+            out.musdc.ok = true;
+            out.musdc.note = "Sent from the demo's reserve.";
+          } else {
+            await slot.release();
+            out.musdc.note = "The test money ran out for now. Try again in an hour.";
+          }
+        } catch (e) {
+          console.error("demo fund: mUSDC reserve transfer failed:", redact(e));
+          await slot.release();
+          out.musdc.note = "Sending test money failed. Try again in a moment.";
+        }
       }
-    } catch {
-      out.musdc.ok = false;
-      out.musdc.note = "The mUSDC faucet is unreachable right now.";
     }
+    after(() => refillReserve(connection, funder).catch(() => {}));
   }
 
   return Response.json(out);

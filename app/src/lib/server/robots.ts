@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import { grantFromReserve, requestFaucet } from "@/lib/server/musdc";
 import BN from "bn.js";
 import {
   Connection,
@@ -53,7 +54,6 @@ import { attesterKeypair, funderKeypair, redact } from "./env";
  * funder (SOL) and the pm-AMM devnet faucet (mUSDC).
  */
 
-const FAUCET_URL = "https://pm-amm-devnet.vercel.app/api/faucet";
 
 /** SOL each robot keeps: the market maker pays ~0.045 SOL of rent per market. */
 const SOL_FLOOR: Record<RobotName, number> = {
@@ -143,21 +143,6 @@ async function musdcOf(
     .catch(() => BigInt(0));
 }
 
-async function faucet(wallet: PublicKey): Promise<boolean> {
-  try {
-    const res = await fetch(FAUCET_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ wallet: wallet.toBase58() }),
-      cache: "no-store",
-      signal: AbortSignal.timeout(15_000),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
-
 /** Robots checked recently in this instance: skip the balance reads for a minute. */
 const readyAt = new Map<RobotName, number>();
 
@@ -203,7 +188,11 @@ export async function ensureRobot(
 
   if (needMusdc && (await musdcOf(connection, kp.publicKey)) < MUSDC_FLOOR) {
     // The faucet mints a few seconds later; callers that need the funds right away retry.
-    await faucet(kp.publicKey);
+    // When it is dry (shared daily cap), the funder's reserve sends enough to keep going.
+    if (!(await requestFaucet(kp.publicKey)).ok) {
+      const funder = funderKeypair();
+      if (funder) await grantFromReserve(connection, funder, kp.publicKey, MUSDC_FLOOR * BigInt(2)).catch(() => null);
+    }
     for (
       let i = 0;
       i < 10 && (await musdcOf(connection, kp.publicKey)) < MUSDC_FLOOR;
