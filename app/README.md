@@ -20,53 +20,61 @@ install) or a Wallet Standard wallet (Phantom, Solflare, Backpack…) set to **d
 devnet SOL (faucet.solana.com) and test mUSDC (the “Get test mUSDC” button in the header, shown once a
 real wallet is connected: 1,000 mUSDC, once per hour per wallet).
 
-## Demo mode (no wallet needed)
+## Guided demo (`/demo`, no wallet needed)
 
-“Try with demo wallets” in the header (or “Demo wallets (devnet)” in the wallet picker) connects an
-in-browser wallet with six personas, switchable from the bar under the header:
-Alice (creator & trader), Bob (proposer), Carol (challenger), Juror 1, Juror 2, Juror 3.
+A two-minute tour where the visitor plays each side of a market while robots play everyone else.
+Every step is a real devnet transaction.
 
-- Each persona is a plain devnet keypair created on first use and kept in this browser's
-  `localStorage` (labelled “Demo wallet — devnet only”). It is a regular wallet-adapter
-  (`src/lib/demo/DemoWalletAdapter.ts`), so every flow runs unchanged; it signs without a popup.
-- When a persona is low on SOL or holds < 100 mUSDC, the app calls `POST /api/demo/fund`, which
-  sends devnet SOL from `FUNDER_SECRET_KEY` — **0.08 SOL** to Alice (creating a market needs ~0.045 SOL
-  of rent, only if she holds < 0.06) and **0.01 SOL** to every other persona (only under 0.008) — and
-  requests 1,000 mUSDC from the pm-AMM
-  devnet faucet (only for wallets under 100 mUSDC; the faucet allows one claim per wallet per hour).
-  “Top up” in the bar retries by hand.
-- Abuse guards (shared across instances when Upstash/Vercel KV is configured, otherwise per
-  instance): only the two fixed grant sizes, 45 s cooldown per wallet, at most 4 SOL grants per wallet
-  (30 days), 40 requests per IP per 10 min, 100 SOL grants per hour and 300 per day globally (10 Alice
-  grants per hour) (reserved before any network call, released if the transfer fails), the
-  funder keeps a 0.1 SOL reserve, PDAs (off-curve addresses) are refused.
-- Jurors register through the dev-mode path when `WORLD_ID_MOCK=1` (labelled *Dev mode* in the UI).
-- The full story takes ~12 minutes: Jurors 1–2 register, Alice creates a 6-min market and buys YES,
-  Juror 3 buys a little YES; after close Bob proposes the wrong side, Carol challenges; Jurors 1–2
-  vote (Juror 3 is blocked: he holds YES; Bob and Carol are blocked as parties; a juror who registers
-  after trading closed can't judge the market); anyone finalizes; Carol gets her bond + half of Bob's
-  + the bounty, Jurors 1–2 claim 2.5 mUSDC each (the other half), YES holders claim winnings.
+- **Setup, one click.** An in-browser test wallet (a plain devnet keypair kept in `localStorage`,
+  `src/lib/demo/DemoWalletAdapter.ts`), devnet SOL and test mUSDC from `POST /api/demo/fund`, a juror seat
+  with World ID simulated, and a market opened by a robot for the visitor to judge.
+- **Four roles**, in any order:
+  - **Creator** launches a real-life market and watches robot traders move the odds.
+  - **Trader** buys YES or NO on pm-AMM.
+  - **Challenger** catches a robot's false answer, contests it and wins the bond after the robot jury votes.
+  - **Juror** reads both claims on the market opened at setup and votes.
+- **End screen.** What each role earned, and every transaction on the explorer.
+- **Robots** (`src/lib/server/robots.ts`) are keypairs derived from the funder key. They trade, propose,
+  challenge and vote through `/api/demo/*`, and retry when a devnet node lags.
 
-## Resolution rules (program v2.1)
+**Test money.** `/api/demo/fund` sends 0.08 SOL to a creator wallet (a market needs ~0.045 SOL of rent)
+and 0.01 SOL otherwise, and asks the pm-AMM devnet faucet for 1,000 mUSDC. When that faucet is at its
+daily cap, 150 mUSDC comes from the funder's own reserve, which refills itself from the faucet
+(`src/lib/server/musdc.ts`).
+
+**Abuse guards.** These are shared across instances when Upstash/Vercel KV is configured, otherwise
+per instance:
+- Only the two fixed grant sizes, and a 45 s cooldown per wallet.
+- At most 4 SOL grants per wallet over 30 days, and 10 per IP per hour.
+- At most 40 requests per IP per 10 min.
+- At most 100 SOL grants per hour and 300 per day globally, including 10 creator grants per hour.
+- At most 2 reserve grants per wallet and 60 per hour.
+
+Grants are reserved before any network call and released if the transfer fails. The funder keeps a
+0.1 SOL reserve, and PDAs are refused. That bounds the funder's SOL spend to about 1.7 SOL per hour.
+
+## Resolution rules
 
 - **Bond.** Proposing posts `clamp(pool × bps, min, max)` mUSDC; a challenge posts the same amount.
   After an aborted dispute the next proposal's bond is at least double the previous one
-  (`max(clamp(…), 2 × last bond)`); the app shows the bond the program will actually charge.
-- **Payouts.** The bounty (creator top-ups, swept pm-AMM creator fees, abort penalties) always goes to
-  whoever was right: the unchallenged proposer, or the party the jury backs, who also gets its own
-  bond back plus half of the loser's. Majority jurors share the other half of the losing bond.
-- **No decision.** No quorum or a tie extends the vote; after the last extension anyone can abort:
-  each party gets its bond back minus 20%, both penalties go to the bounty, the market reopens.
-- **Jurors.** Only jurors registered before the market's trading closed can vote on it (an abort
-  doesn't reset this). Parties and wallets holding YES/NO in their own ATAs are refused. Tiny
-  amounts (≤ 0.01 token) that anyone could send to a juror to block the vote are burned in the
-  vote transaction itself (SPL `burn` signed by the juror); larger positions still block.
+  (`max(clamp(…), 2 × last bond)`, capped at the market's max); the app shows the bond the program will charge.
+- **Payouts.** The bounty (creator top-ups and swept pm-AMM creator fees) goes to whoever was right: the
+  unchallenged proposer, or the party the jury backs, who also gets its own bond back plus half of the
+  loser's. Majority jurors share the other half of the losing bond.
+- **No decision.** No quorum or a tie extends the vote once; after that anyone can abort: each party gets
+  its bond back minus 20%, the penalties are burned, the market reopens for a new proposer.
+- **Default answer.** Each market stores the creator's default answer. After two aborted disputes it takes
+  no more proposals and anyone can settle it to that answer; the bounty goes back to the creator.
+- **Jurors.** Only jurors registered before the market's trading closed can vote on it. The proposer, the
+  challenger and the market's creator can't vote. A juror may hold up to `max(bond / 10, 1 token)` of the
+  market's YES/NO in its own token accounts; more blocks the vote. A market created with "real World ID
+  jurors only" refuses jurors without the on-chain `VerifiedHuman` mark.
 
 ## Environment variables
 
 | Variable | Where | Required | Purpose |
 |---|---|---|---|
-| `FUNDER_SECRET_KEY` | server | for demo funding | JSON array of 64 bytes. Devnet keypair that tops up demo wallets through `/api/demo/fund`. Plan ~0.15 SOL per new demo browser (keep ~3–5 devnet SOL in it). |
+| `FUNDER_SECRET_KEY` | server | for demo funding | JSON array of 64 bytes. Devnet keypair that tops up demo wallets through `/api/demo/fund`. A demo session costs 0.01–0.1 SOL; keep a few devnet SOL in it. |
 | `RPC_URL` | server | no | Upstream JSON-RPC, proxied by `/api/rpc` so an API key never reaches the browser. Defaults to `https://api.devnet.solana.com`. |
 | `ATTESTER_SECRET_KEY` | server | for juror registration | JSON array of 64 bytes. Must be the `attester` stored in the Verdict config account. Co-signs `register_juror` after the proof is checked. |
 | `WORLD_RP_ID` | server | for real World ID | Relying-party id from the World Developer Portal (World ID 4.0). |
@@ -100,7 +108,7 @@ Alice (creator & trader), Bob (proposer), Carol (challenger), Juror 1, Juror 2, 
 3. `POST /api/juror/register` checks the signal hash matches the wallet, verifies the proof with `https://developer.worldcoin.org/api/v4/verify/{rp_id}`, requires the proof's `action` to equal `NEXT_PUBLIC_WORLD_ACTION`, converts the nullifier to 32 bytes big-endian, checks the wallet/nullifier aren't registered yet, and returns a `register_juror` transaction with the wallet as fee payer, partially signed by the attester. The instruction carries a compact copy of what was verified (≤ 512 bytes), emitted in the `JurorRegistered` event for public audit: `0x04` + the five 32-byte proof field elements (4 compressed Groth16, then the merkle root) for World ID 4.0, or `0x03` + merkle root + ABI-encoded proof for legacy 3.0 proofs.
 4. The wallet signs and sends it. The on-chain nullifier PDA makes one human = one juror.
 
-Dev mode (`WORLD_ID_MOCK=1`) skips steps 1–3's proof, records the bytes `"mock"` as the proof, is capped at 30 registrations per hour, and is labelled in the UI (`/api/juror/mode` and the register response both return `mode: "mock"`).
+Dev mode (`WORLD_ID_MOCK=1`) skips steps 1–3's proof, records the bytes `"mock"` as the proof, is capped at 4 registrations per IP and 60 in total per hour, and is labelled in the UI (`/api/juror/mode` and the register response both return `mode: "mock"`).
 
 ## Solana Actions (Blinks)
 
@@ -129,7 +137,7 @@ The icon is `public/blink-icon.png` (512×512).
 
 ## Known limits
 
-- The real World ID path is implemented against IDKit 4.6 / verify API v4 but has not been exercised end to end (needs `WORLD_RP_ID` and `WORLD_RP_SIGNING_KEY`). The dev-mode transaction was verified by devnet simulation.
+- The real World ID path (IDKit 4.6, verify API v4) is what the Jury room uses; the guided demo uses the labelled dev-mode path so anyone can try it without a phone.
 - Position checks for jurors only look at the juror wallet's own token accounts (as on-chain).
 - LP withdrawals and residual claims are left to the pm-AMM app.
 - Demo wallets keep secret keys in `localStorage`: devnet test funds only. Without Upstash/Vercel KV, the funding, faucet and registration limits are in memory, so they reset on cold start and aren't shared between serverless instances; the RPC proxy's pacing, cache and per-IP limit are always per instance. Dev-mode juror registration (`WORLD_ID_MOCK=1`) has no proof of personhood behind it and must stay off for anything beyond a devnet demo.
@@ -142,7 +150,7 @@ Root directory `app`, framework Next.js, default build command. Set these in Pro
 |---|---|---|
 | `RPC_URL` | recommended | Upstream Solana devnet JSON-RPC used by `/api/rpc` and the server routes (e.g. an OrbitFlare URL with its API key). Server-only; never logged or returned. Defaults to the public devnet endpoint, which rate-limits hard. |
 | `ATTESTER_SECRET_KEY` | for jurors | JSON array of 64 bytes. Must equal `config.attester` on-chain; co-signs `register_juror` after the proof is checked. |
-| `FUNDER_SECRET_KEY` | for demo wallets | JSON array of 64 bytes. Devnet keypair that tops up demo wallets via `/api/demo/fund`. Each new demo browser costs ~0.15 SOL; keep ~3–5 devnet SOL in it (global caps bound abuse to ~1 SOL/hour). |
+| `FUNDER_SECRET_KEY` | for demo wallets | JSON array of 64 bytes. Devnet keypair that tops up demo wallets via `/api/demo/fund`. A demo session costs 0.01–0.1 SOL; keep a few devnet SOL in it (the caps above bound spending to ~1.7 SOL/hour). It also holds the mUSDC reserve. |
 | `WORLD_ID_MOCK` | no | `1` enables dev-mode juror registration (no World ID). Needed for the hackathon demo; disclosed in the UI and capped per hour. |
 | `NEXT_PUBLIC_WORLD_APP_ID` | for World ID | World Developer Portal app id (`app_…`). Public. |
 | `NEXT_PUBLIC_WORLD_ACTION` | for World ID | Action id, default `verdict-juror`. The server rejects proofs made for any other action. Public. |

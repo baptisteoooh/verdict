@@ -3,19 +3,44 @@
 **Pyth settles price questions. Verdict settles everything else.**
 
 Verdict lets anyone run a prediction market on a real-world event without having to be trusted to
-judge it. A verified human proposes the answer with a bond, anyone who disagrees challenges it with the
-same bond, and a jury of [World ID](https://world.org/world-id)–verified humans decides. The side that lied
-pays. Markets trade on the [PREDICT pm-AMM](https://predict-pm-amm.dev/), and an on-chain Anchor
+judge it. Someone proposes the answer with a bond, anyone who disagrees challenges it with the same
+bond, and a jury of [World ID](https://world.org/world-id)–verified humans decides. The side that was
+wrong pays. Markets trade on the [PREDICT pm-AMM](https://predict-pm-amm.dev/), and an on-chain Anchor
 program holds their resolution authority, so nobody, the creator included, can settle them any other way.
 
 | | |
 |---|---|
+| **Pitch video** (3 min) | [youtu.be/2UyN9F2W5H8](https://youtu.be/2UyN9F2W5H8) |
 | **Live app** (Solana devnet) | [verdict-zeta-six.vercel.app](https://verdict-zeta-six.vercel.app) |
 | **Guided demo**, no wallet or phone needed | [verdict-zeta-six.vercel.app/demo](https://verdict-zeta-six.vercel.app/demo) |
+| **A real dispute, settled on devnet** | [Did the hackathon open on Dec 1?](https://verdict-zeta-six.vercel.app/market/GW2QnCHLgYahZ4Y1zF867SgfrpocLDDBH7WWfhur2a7e): proposed No, challenged, overturned 2–0 by the jury |
 | **Program** | [`9RxHa1XRtmFbzRuZfdUUgisyDzkNayaqYKJXthdFJ2Po`](https://explorer.solana.com/address/9RxHa1XRtmFbzRuZfdUUgisyDzkNayaqYKJXthdFJ2Po?cluster=devnet) |
-| **Tests** | 17 LiteSVM tests against the real pm-AMM and Metaplex binaries dumped from devnet |
+| **Tests** | 17 LiteSVM tests, all passing, against the real pm-AMM and Metaplex binaries dumped from devnet |
 
 > Built solo for the Solana *Perps & Prediction Markets* hackathon (1–8 Dec 2026).
+
+## See it work
+
+<a href="https://youtu.be/2UyN9F2W5H8"><img src="https://img.youtube.com/vi/2UyN9F2W5H8/maxresdefault.jpg" alt="Watch the 3-minute pitch video" width="640"></a>
+
+*The 3-minute pitch: the problem, who it is for, then every role played live on devnet.*
+
+<img src="docs/img/resolved-dispute.png" alt="A market resolved by the Verdict jury on devnet: the proposal No was challenged, the jury voted 2–0 for Yes, the challenger won the bond and the bounty, the proposer lost the bond" width="560">
+
+*[A real market on devnet](https://verdict-zeta-six.vercel.app/market/GW2QnCHLgYahZ4Y1zF867SgfrpocLDDBH7WWfhur2a7e).
+A false answer was proposed with a bond, challenged, and overturned by the jury. The liar lost 10 mUSDC;
+the challenger and the two majority jurors were paid. From the close of trading to the pm-AMM resolution: 4 minutes.*
+
+## Built on PREDICT pm-AMM and World ID
+
+| Partner | What Verdict does with it | Where |
+|---|---|---|
+| **PREDICT pm-AMM** | Creates every market by CPI, with a per-market Verdict PDA as its resolution authority | `programs/verdict/src/instructions/create_market.rs` |
+| | Sweeps the market's pm-AMM creator fees into the resolution bounty, so each market pays for its own honest settlement | `programs/verdict/src/instructions/resolution.rs` (`finalize`) |
+| | Resolves the pm-AMM market by CPI from the same PDA, in the transaction that ends the dispute | `resolution.rs`, `programs/verdict/src/pm_amm.rs` |
+| | Tests run against the real pm-AMM program dumped from devnet, not a mock | `programs/verdict/tests/test_flows.rs` |
+| **World ID** | Checks proofs server-side (Orb or proof of human only, bound to the juror's wallet), then co-signs `register_juror`; the nullifier becomes an on-chain account: one human, one juror seat | `app/src/app/api/juror/register/route.ts`, `programs/verdict/src/instructions/jury.rs` |
+| | A real check adds an on-chain `VerifiedHuman` mark, which a market can require of every juror | `jury.rs` (`mark_verified`, `vote`) |
 
 ---
 
@@ -62,13 +87,14 @@ Everything below works on the live site, on Solana devnet.
   check (Orb or proof of human only), then vote on open disputes and claim rewards.
 - **Act from a link.** "Share as Blink" on any market page gives a Solana Action: anyone can propose,
   challenge, vote or fund the bounty from a Blink-capable wallet or dial.to, with the market's live state.
-- **Keep markets moving.** `scripts/keeper.cjs` is a permissionless keeper that finalizes markets whose
-  windows have ended. Anyone can run it.
+- **Keep markets moving.** `scripts/keeper.cjs` is a permissionless keeper: it finalizes undisputed
+  proposals and decided disputes, extends or aborts undecided votes, and settles stalled markets to their
+  default answer. Anyone can run it (`DRY_RUN=1` lists what it would do without sending anything).
 
 ## How it works
 
 ```
- create ──► trade on pm-AMM ──► market ends ──► verified human proposes (+bond ∝ pool)
+ create ──► trade on pm-AMM ──► market ends ──► registered juror proposes (+bond ∝ pool)
                                                      │
                               no challenge in window │ challenged (+equal bond)
                                                      ▼
@@ -82,9 +108,9 @@ Everything below works on the live site, on Solana devnet.
 2. **Trade.** YES/NO trading happens on pm-AMM, unchanged. pm-AMM's creator fee lands in an account owned
    by the same PDA and is **swept into the market's resolution bounty**: the market pays for its own
    honest resolution. Anyone can top up the bounty.
-3. **Propose.** After expiry, a verified human proposes the outcome with a bond of 1% of the pool (10 to 1,000
-   mUSDC on devnet).
-4. **Challenge.** During the challenge window another verified human can post the same bond to contest it.
+3. **Propose.** After expiry, a registered juror proposes the outcome with a bond of 1% of the pool (10 to
+   1,000 mUSDC on devnet).
+4. **Challenge.** During the challenge window any other registered juror can post the same bond to contest it.
 5. **Undisputed** (the common, cheap path). The proposal finalizes; the proposer gets the bond back
    **plus the bounty**.
 6. **Disputed.** Registered jurors vote: one human, one juror (World ID nullifier, one account per
@@ -115,19 +141,16 @@ The jury is the backstop that makes a false proposal unprofitable.
 
 ## Why Solana
 
-Bonds, votes, juror rewards and the pm-AMM resolution all live on-chain and cost fractions of a cent.
-Verdict composes with pm-AMM directly through CPI, so the resolution guarantee is enforced by programs,
-not by an off-chain committee, and a whole dispute (propose, challenge, vote, settle) fits in minutes.
-
-## Integration depth
-
-- **PREDICT pm-AMM.** Markets are created by CPI with a Verdict PDA as resolution authority; trading,
-  liquidity and redemption stay on pm-AMM; the creator fee is redirected into the bounty; resolution is
-  a CPI from the same PDA. Tests load the real pm-AMM program dumped from devnet, not a mock.
-- **World ID.** The app verifies World ID proofs server-side (Orb or proof of human only) and an attester
-  key co-signs `register_juror`; the nullifier becomes an on-chain account, so one human gets one juror
-  wallet. A real check also adds an on-chain `VerifiedHuman` mark, which markets can require.
-- **Solana Actions / Blinks** for propose, challenge, vote and fund-bounty.
+- **A dispute is cheap enough to be routine.** Propose, challenge, two votes and finalize are five
+  transactions: about 0.000025 SOL in base network fees (account rent aside). A jury is only worth
+  having if calling it costs less than the lie it catches.
+- **And fast enough to watch.** The [showcase dispute](https://verdict-zeta-six.vercel.app/market/GW2QnCHLgYahZ4Y1zF867SgfrpocLDDBH7WWfhur2a7e)
+  went from the close of trading to a resolved pm-AMM market in 4 minutes on devnet (with demo-length
+  windows; a mainnet market would give hours or days).
+- **Composability, not a committee.** Verdict calls pm-AMM directly by CPI, so the resolution rule is
+  enforced by programs. Nobody off-chain can settle a market around it.
+- **Distribution through Blinks.** Any market can be shared as a Solana Action: jurors and challengers can
+  act from a link, in any Blink-capable wallet.
 
 ## Verify it yourself
 
@@ -139,8 +162,31 @@ not by an off-chain committee, and a whole dispute (propose, challenge, vote, se
 | pm-AMM program | `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y` |
 | Collateral (pm-AMM devnet mUSDC) | `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ` |
 
-Devnet settings (short, so a dispute can be played live): challenge window 2 min, jury vote 90 s,
-quorum 2, one extension.
+Devnet settings (short, so a dispute can be played live): challenge window 2 min, jury vote 90 s
+(set with `scripts/set-vote-secs.cjs`; `init-devnet.cjs` starts at 180 s), quorum 2, one extension.
+Every value is readable in the Config account above.
+
+```
+$ bash scripts/wsl-build.sh test
+test attester_change_is_delayed ... ok
+test bond_scales_with_pool_size ... ok
+test challenging_an_honest_proposal_with_allied_jurors_does_not_pay ... ok
+test config_init_requires_upgrade_authority_and_bounds ... ok
+test creator_cannot_vote_on_own_market ... ok
+test dispute_goes_to_quorum_jury_with_conflict_and_timing_guards ... ok
+test escalating_bond_is_capped_at_the_market_max ... ok
+test jurors_may_hold_a_small_stake_but_not_more ... ok
+test jurors_registered_after_trading_closed_cannot_vote_even_after_an_abort ... ok
+test markets_without_a_fallback_keep_reopening ... ok
+test minority_juror_cannot_claim_and_escrow_ends_empty ... ok
+test no_quorum_extends_then_aborts_and_reopens_for_a_new_round ... ok
+test nonzero_tie_extends_and_votes_after_extension_count ... ok
+test rejects_short_markets_and_spoofed_pm_accounts ... ok
+test two_aborted_disputes_settle_the_market_to_its_fallback_answer ... ok
+test undisputed_market_pays_bounty_and_fees_to_honest_proposer ... ok
+test verified_only_markets_refuse_demo_jurors ... ok
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.19s
+```
 
 The 17 tests in `programs/verdict/tests/test_flows.rs` cover the honest path, bond scaling, the full
 jury flow with conflict and timing guards, no-quorum extension and abort, the default-answer fallback,
@@ -164,14 +210,21 @@ Instructions: `initialize_config`, `update_config`, `create_market`, `fund_bount
 ### Build and test
 
 ```bash
-# inside WSL (Anchor 1.2.2, Solana CLI 3.1)
+# Linux or WSL, Anchor 1.2.2, Solana CLI 3.1
+mkdir -p fixtures
+solana program dump -u devnet GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y fixtures/pm_amm.so
+solana program dump -u devnet metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s fixtures/mpl_token_metadata.so
 anchor build --arch v0          # tests run on SBPF v0, like pm-AMM's dumped binary
-cargo test -p verdict           # needs pm_amm.so + mpl_token_metadata.so in /root/vbuild/fixtures
+VERDICT_FIXTURES=$PWD/fixtures cargo test -p verdict
+
+# web app
+cd app && npm install && cp .env.example .env.local && npm run dev
 ```
 
-Fixtures: `solana program dump -u devnet GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y pm_amm.so`, and the
-same for `metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s`. Devnet now only accepts SBPF v3 programs, which the
-Solana CLI 3.1 cannot upload; `scripts/upgrade-program.cjs` writes the buffer through the loader directly.
+`scripts/wsl-build.sh test` does the same from a Windows checkout (it copies the sources into the Linux
+file system first).
+
+Devnet now only accepts SBPF v3 programs, which the Solana CLI 3.1 cannot upload; `scripts/upgrade-program.cjs` writes the buffer through the loader directly.
 
 ## Security notes and known limitations
 
@@ -184,8 +237,10 @@ current version; every issue is either fixed and covered by a test, or listed he
   on-chain event, and replacing the attester is a public change delayed by two days. Next: on-chain proof
   verification.
 - **Demo jurors are marked.** The public demo simulates World ID. Those jurors never get the on-chain
-  `VerifiedHuman` mark, and a market created with "real World ID jurors only" refuses them. Markets that
-  accept any registered juror (the devnet default, so the demo works end to end) accept them.
+  `VerifiedHuman` mark, and a market created with "real World ID jurors only" refuses their votes. Markets
+  that accept any registered juror (the devnet default, so the demo works end to end) accept them.
+  Proposing and challenging are open to any registered juror on every market: the bond, not the seat, is
+  what makes a false claim costly there.
 - **Conflict check is best effort.** Parties and the creator can't vote, and the juror's associated
   token accounts for the market's YES/NO mints are read. Liquidity providers are not excluded yet, and a
   position held in another account or wallet is not seen.

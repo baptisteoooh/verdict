@@ -10,3 +10,4 @@ dist/
 id.json
 test-ledger/
 .surfpool/
+fixtures/
