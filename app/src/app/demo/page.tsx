@@ -170,6 +170,8 @@ export default function DemoPage() {
     null,
   ]);
   const [recapOpen, setRecapOpen] = useState(false);
+  /** The role just finished was the last of the four still untried: only then does it lead to the end screen. */
+  const [lastOfFour, setLastOfFour] = useState(false);
   const [balance, setBalance] = useState<number | null>(null);
   const [steps, setSteps] = useState<StepState[]>([
     "todo",
@@ -355,6 +357,10 @@ export default function DemoPage() {
 
   const finish = useCallback(
     (tag: Tag, recap: string[], result: string) => {
+      setLastOfFour(
+        !session.done.every(Boolean) &&
+          session.done.every((d, i) => d || i === n),
+      );
       update((s) => ({
         ...s,
         done: s.done.map((d, i) => (i === n ? true : d)),
@@ -365,7 +371,7 @@ export default function DemoPage() {
       // leave time to read the market card before the recap opens over it
       setTimeout(() => setRecapOpen(true), 4500);
     },
-    [n, update],
+    [n, update, session.done],
   );
 
   // on each visit, as soon as the first screen shows (start or roles), a big window says what Verdict is
@@ -395,14 +401,22 @@ export default function DemoPage() {
   }, [recapOpen, stage]);
 
   const tried = session.done.filter(Boolean).length;
-  const exit = () => {
+  // A role leads to the end screen only when it completes the set for the first time; replaying a
+  // role (the session remembers roles done on earlier visits) goes back to the roles.
+  const toRoles = () => {
     setRecapOpen(false);
-    setStage(tried === 4 ? "end" : "roles");
+    setStage("roles");
     window.scrollTo({ top: 0 });
   };
-  const exitLabel = tried === 4 ? "See what you did →" : "Try another role →";
+  const exit = () => {
+    setRecapOpen(false);
+    setStage(lastOfFour ? "end" : "roles");
+    window.scrollTo({ top: 0 });
+  };
+  const exitLabel = lastOfFour ? "See what you did →" : "Try another role →";
 
   const open = (i: number) => {
+    setLastOfFour(false);
     setN(i);
     setResults((r) => r.map((x, j) => (j === i ? null : x)));
     setVisit((v) => v + 1);
@@ -612,7 +626,7 @@ export default function DemoPage() {
         <section className="wrap dp-stage dp-banded">
           <OddsTerrain />
           <div className="dp-rolebar">
-            <button type="button" className="dp-back" onClick={exit}>
+            <button type="button" className="dp-back" onClick={toRoles}>
               <span aria-hidden>←</span> All roles
             </button>
             <p>
