@@ -67,13 +67,14 @@ const GLOBAL_CREATOR_DAY: Limit = {
 };
 /**
  * SOL grants per visitor IP. Kept well under the global caps so one visitor can't use them up
- * and take the demo offline for everyone (a full demo session needs one or two grants).
+ * and take the demo offline for everyone (a full demo session needs one or two grants, so 10 an
+ * hour lets someone run it again in a fresh window several times, e.g. to film it).
  * SOL ceiling per instance: ≤ 10 × 0.08 + 90 × 0.01 = 1.7 SOL / hour, and
  * ≤ 30 × 0.08 + 270 × 0.01 = 5.1 SOL / day.
  */
 const IP_SOL_HOUR: Limit = {
   name: "fund-sol-ip",
-  max: 4,
+  max: 10,
   windowMs: 60 * 60_000,
 };
 /** Lifetime SOL grants per wallet (30-day window ≈ the life of a demo persona). */
