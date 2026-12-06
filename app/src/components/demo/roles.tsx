@@ -529,6 +529,7 @@ export function CreatorRole(p: RoleProps) {
       // give devnet a moment to show the new liquidity to the robots
       await sleep(2500);
       let last = odds;
+      // The robots' trades are a bonus: if devnet trips them up, the market is still live.
       const { trades } = await post<{
         trades: {
           robot: RobotName;
@@ -537,7 +538,13 @@ export function CreatorRole(p: RoleProps) {
           signature: string;
           yesAfter: number;
         }[];
-      }>("/api/demo/trade", { market: pm.toBase58() });
+      }>("/api/demo/trade", { market: pm.toBase58() }).catch(() => ({
+        trades: [],
+      }));
+      if (!trades.length)
+        push(
+          "The robots couldn’t trade on it this time (devnet was busy). Your market is live anyway.",
+        );
       for (const t of trades) {
         await sleep(TRADE_MS);
         last = pct(t.yesAfter);
@@ -559,7 +566,9 @@ export function CreatorRole(p: RoleProps) {
         { t: "Market launched", tone: "ink" },
         [
           `You put in **${liq + bounty} mUSDC**: ${liq} of liquidity so people can trade, and a ${bounty} mUSDC bounty for whoever settles it right.`,
-          `You set the opening odds at **${odds}%**; robots traded: YES went **${odds}% → ${last}%**.`,
+          trades.length
+            ? `You set the opening odds at **${odds}%**; robots traded: YES went **${odds}% → ${last}%**.`
+            : `You set the opening odds at **${odds}%**.`,
           `Trading closes in **${closes}**; then only Verdict can settle it. Demo markets stay out of the public list.`,
         ],
         "Your market is live and trading.",

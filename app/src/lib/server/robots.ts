@@ -116,6 +116,7 @@ export async function sendAs(
   payer: Keypair,
   ixs: TransactionInstruction[],
   extra: Keypair[] = [],
+  opts: { skipPreflight?: boolean } = {},
 ): Promise<string> {
   const { blockhash, lastValidBlockHeight } =
     await connection.getLatestBlockhash("confirmed");
@@ -127,6 +128,7 @@ export async function sendAs(
   tx.sign(payer, ...extra);
   const sig = await connection.sendRawTransaction(tx.serialize(), {
     preflightCommitment: "confirmed",
+    skipPreflight: opts.skipPreflight,
     maxRetries: 3,
   });
   await confirmByPolling(connection, sig, lastValidBlockHeight, 60_000);
@@ -563,12 +565,16 @@ export async function robotTrades(
     const kp = await ensureRobot(connection, name);
     let pm = await fetchPmMarket(connection, pmMarket);
     if (!pm || pm.resolved || pm.endTs <= nowSecs() + 30) break;
-    // A pool funded seconds ago may not be visible to every RPC node yet, so a quote can be off
-    // and trip pm-AMM's minimum-output check: on failure, re-read the pool and quote again.
+    // A pool funded or traded seconds ago may not be visible to every RPC node yet: the quote can
+    // be off, and the node's preflight check can even reject a trade the chain would accept. On
+    // failure, re-read the pool and try again; later attempts drop the output floor (test money,
+    // robots don't need slippage protection) and skip the preflight, so the chain itself decides.
     let signature = "";
     for (let attempt = 0; ; attempt++) {
       const q = quote(pm, side, "buy", amount * 1e6, nowSecs());
-      const minOut = new BN(Math.max(1, Math.floor((q?.output ?? 0) * 0.9)));
+      const minOut = new BN(
+        attempt === 0 ? Math.max(1, Math.floor((q?.output ?? 0) * 0.9)) : 1,
+      );
       const ixs = await buildSwap(
         connection,
         pm,
@@ -578,11 +584,13 @@ export async function robotTrades(
         minOut,
       );
       try {
-        signature = await sendAs(connection, kp, ixs);
+        signature = await sendAs(connection, kp, ixs, [], {
+          skipPreflight: attempt > 0,
+        });
         break;
       } catch (e) {
-        if (attempt >= 2) throw e;
-        await new Promise((r) => setTimeout(r, 3000));
+        if (attempt >= 3) throw e;
+        await new Promise((r) => setTimeout(r, 2500 + attempt * 1500));
         const fresh = await fetchPmMarket(connection, pmMarket);
         if (fresh) pm = fresh;
       }
