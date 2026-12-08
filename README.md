@@ -136,7 +136,7 @@ Everything below works on the live site, on Solana devnet.
 | Staked juror pool | Whoever stakes the most | One wallet with more stake buys more say; one person can run many wallets |
 | Keeper attestation + dispute window | The keeper's key | The answer still starts from one key; a dispute needs someone to judge it |
 | AI resolver | A model | Opaque, and can be steered by the sources it reads |
-| **Verdict** | **One verified human, one vote, only when someone disputes; jurors holding YES or NO cannot vote** | Small juries on devnet; see limitations |
+| **Verdict** | **One verified human, one vote, only when someone disputes; parties, the creator and jurors with a position in their wallet cannot vote** | Small juries on devnet; see limitations |
 
 Most markets never reach the jury: a bonded proposal that nobody challenges settles on its own, cheaply.
 The jury is the backstop that makes a false proposal unprofitable.
