@@ -1,4 +1,4 @@
-# Verdict: honest settlement for prediction markets about real life
+# Verdict: a World ID human jury for pm-AMM prediction markets
 
 **Pyth settles price questions. Verdict settles everything else.**
 
@@ -126,15 +126,17 @@ Everything below works on the live site, on Solana devnet.
 8. **No market stays stuck.** After two disputes in a row without a jury decision, the market stops taking
    proposals and anyone can settle it to the creator's default answer; the bounty goes back to the creator.
 
-## Why this design
+## Why a human jury, not a stake or a keeper
 
 | Approach | Who decides | Where it breaks |
 |---|---|---|
 | Market creator (pm-AMM today) | One account | Must be trusted; no recourse |
 | Price oracle (Pyth) | A data feed | Only works for price questions |
 | Token-weighted vote (UMA-style) | Largest holders | Capital decides, and voters can hold positions in the market |
+| Staked juror pool | Whoever stakes the most | One wallet with more stake buys more say; one person can run many wallets |
+| Keeper attestation + dispute window | The keeper's key | The answer still starts from one key; a dispute needs someone to judge it |
 | AI resolver | A model | Opaque, and can be steered by the sources it reads |
-| **Verdict** | **One verified human, one vote, only when someone disputes** | Small juries on devnet; see limitations |
+| **Verdict** | **One verified human, one vote, only when someone disputes; jurors holding YES or NO cannot vote** | Small juries on devnet; see limitations |
 
 Most markets never reach the jury: a bonded proposal that nobody challenges settles on its own, cheaply.
 The jury is the backstop that makes a false proposal unprofitable.
